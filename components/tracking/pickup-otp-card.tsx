@@ -26,15 +26,22 @@ export function PickupOtpCard({ assignmentId }: { assignmentId: string }) {
           Hand over the food, then tell the volunteer this six-digit code.
         </p>
       </div>
-      {otp ? (
-        <div>
-          <p className="font-display tabular text-5xl tracking-[0.18em]">{otp.code}</p>
-          <p className="text-muted-foreground tabular mt-2">
-            Valid until {formatTime(new Date(otp.expiresAt))}
-          </p>
-        </div>
-      ) : null}
-      <ActionButton icon={KeyIcon} pending={pending} variant={otp ? "outline" : "default"} onClick={generate}>
+      <div role="status">
+        {otp ? (
+          <>
+            <p className="font-display tabular text-5xl tracking-[0.18em]">{otp.code}</p>
+            <p className="text-muted-foreground tabular mt-2">
+              Valid until {formatTime(new Date(otp.expiresAt))}
+            </p>
+          </>
+        ) : null}
+      </div>
+      <ActionButton
+        icon={KeyIcon}
+        pending={pending}
+        variant={otp ? "outline" : "default"}
+        onClick={generate}
+      >
         {otp ? "Generate a new code" : "Generate pickup code"}
       </ActionButton>
       <ErrorAlert message={error} />

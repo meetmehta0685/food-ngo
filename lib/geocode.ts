@@ -32,7 +32,7 @@ async function photon(path: string, params: Record<string, string>) {
 
   const { features } = (await response.json()) as PhotonResponse
 
-  return features.flatMap(({ geometry, properties }): Place[] => {
+  const places = features.flatMap(({ geometry, properties }): Place[] => {
     const { name, housenumber, street } = properties
     const [lng, lat] = geometry.coordinates
     const parts = [
@@ -46,6 +46,9 @@ async function photon(path: string, params: Record<string, string>) {
       ? [{ lat, lng, address }]
       : []
   })
+
+  // Photon can return one place several times.
+  return [...new Map(places.map((place) => [place.address, place])).values()]
 }
 
 export function searchPlaces(query: string) {

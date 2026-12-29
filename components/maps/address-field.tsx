@@ -115,7 +115,7 @@ export function AddressField({
       {suggestions.length > 0 ? (
         <ul aria-label="Address suggestions">
           {suggestions.map((place) => (
-            <li key={`${place.lat}:${place.lng}`}>
+            <li key={place.address}>
               <Button
                 variant="ghost"
                 className="h-auto w-full justify-start py-2.5 text-left font-normal whitespace-normal sm:h-auto"

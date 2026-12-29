@@ -67,7 +67,7 @@ export async function offerToNearestVolunteer(
   if (!volunteer) {
     await notify(tx, [ngoUserId], {
       title: "No volunteer available",
-      body: `Nobody nearby can carry ${donation.foodType} right now. Search again later or collect it yourself.`,
+      body: `Nobody nearby can carry ${donation.foodType} right now. Collect it yourself, or search again before the pickup deadline.`,
     })
     return null
   }
