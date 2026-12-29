@@ -61,4 +61,6 @@ npm test
 
 ## Deploy
 
+`vercel.json` runs the app in Singapore, next to the database. If the database moves, change the region too: every request makes several queries, so distance is slow.
+
 On Vercel, set the variables from `.env.example` and run `npm run db:deploy` against the production database before each release that adds a migration.
