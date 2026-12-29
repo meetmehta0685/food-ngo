@@ -23,6 +23,8 @@ export function AvailabilityControl({
   lastLocationAt: Date | null
 }) {
   const router = useRouter()
+  // Shared by the switch and the background refresh: a refresh that finished
+  // after going off duty would put the volunteer back on duty.
   const { pending, error, run } = useAction()
 
   const save = (available: boolean) =>

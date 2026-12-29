@@ -109,6 +109,7 @@ export function SignUpForm() {
           <AddressField
             label="Kitchen or drop-off address"
             placeholder="Where volunteers should deliver"
+            point={point}
             onPoint={setPoint}
           />
           <MapPicker point={point} onChange={setPoint} />

@@ -19,10 +19,7 @@ async function askNearestNgos(
   actorUserId: string,
   count: number,
 ) {
-  const ngos =
-    donation.pickupBy > new Date()
-      ? (await findNgosInRange(tx, donation)).slice(0, count)
-      : []
+  const ngos = (await findNgosInRange(tx, donation)).slice(0, count)
   const ngoIds = ngos.map(({ userId }) => userId)
 
   if (ngos.length === 0) {
@@ -101,6 +98,10 @@ export async function respondToMatch(
       throw new ApiError(409, "This request was already resolved.")
     }
 
+    if (donation.pickupBy <= new Date()) {
+      throw new ApiError(409, "The pickup deadline has passed.")
+    }
+
     const affected = [donation.donorId]
 
     if (decision === "DECLINE") {
@@ -121,10 +122,6 @@ export async function respondToMatch(
         await tellDonorNobodyIsLeft(tx, donation)
       }
     } else {
-      if (donation.pickupBy <= new Date()) {
-        throw new ApiError(409, "The pickup deadline has passed.")
-      }
-
       await tx.ngoMatchCandidate.updateMany({
         where: { donationId: donation.id, state: "PENDING" },
         data: { state: "EXPIRED" },

@@ -1,7 +1,13 @@
 "use client"
 
 import { CrosshairIcon, MapPinIcon } from "@phosphor-icons/react"
-import { useEffect, useRef, useState } from "react"
+import {
+  useEffect,
+  useRef,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+} from "react"
 
 import { ActionButton } from "@/components/action-button"
 import { ErrorAlert } from "@/components/error-alert"
@@ -20,11 +26,13 @@ const SEARCH_DELAY_MS = 450
 export function AddressField({
   label,
   placeholder,
+  point,
   onPoint,
 }: {
   label: string
   placeholder: string
-  onPoint: (point: Point) => void
+  point: Point | null
+  onPoint: Dispatch<SetStateAction<Point | null>>
 }) {
   const [address, setAddress] = useState("")
   const [suggestions, setSuggestions] = useState<Place[]>([])
@@ -69,9 +77,9 @@ export function AddressField({
   const locateDevice = () =>
     locate.run(async () => {
       const { latitude: lat, longitude: lng } = await currentPosition()
-      onPoint({ lat, lng })
+      // A fix can take a while; never replace what the user chose meanwhile.
+      onPoint((current) => (current === point ? { lat, lng } : current))
 
-      // The address is a convenience: skip it on failure or if the user typed.
       const [place] = await api<Place[]>("GET", `/api/geocode?lat=${lat}&lng=${lng}`).catch(
         () => [],
       )

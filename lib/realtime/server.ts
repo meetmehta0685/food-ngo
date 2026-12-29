@@ -10,7 +10,11 @@ import {
 import { activeRescueStatuses } from "@/lib/status"
 
 const ably = process.env.ABLY_API_KEY
-  ? new Rest({ key: process.env.ABLY_API_KEY })
+  ? new Rest({
+      key: process.env.ABLY_API_KEY,
+      httpRequestTimeout: 2_000,
+      httpMaxRetryDuration: 2_000,
+    })
   : null
 
 // The database is the source of truth and clients also poll, so a failed

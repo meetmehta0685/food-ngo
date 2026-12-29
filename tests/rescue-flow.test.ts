@@ -184,6 +184,16 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("rescue flow", () => {
     ).toBe(1)
   })
 
+  it("refuses any answer after the pickup deadline", async () => {
+    await addNgo("ngo")
+    const donationId = await donate()
+    await db.donation.update({ where: { id: donationId }, data: { pickupBy: new Date(0) } })
+
+    for (const decision of ["ACCEPT", "DECLINE"] as const) {
+      await expect(respond(donationId, "ngo", decision)).rejects.toThrow("deadline has passed")
+    }
+  })
+
   it("passes rejected and expired offers to the next nearest volunteer", async () => {
     await addNgo("ngo")
     for (const [index, id] of ["near", "middle", "far"].entries()) {

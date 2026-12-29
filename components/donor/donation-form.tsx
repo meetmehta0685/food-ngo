@@ -146,6 +146,7 @@ export function DonationForm() {
           <AddressField
             label="Address and instructions"
             placeholder="Building name, kitchen entrance, floor…"
+            point={point}
             onPoint={setPoint}
           />
           <Field label="Storage and handling notes (optional)">
