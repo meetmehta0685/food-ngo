@@ -301,7 +301,14 @@ export async function recordLocation(
     return { status, seenAt: now, affected: [donation.donorId, ngo.userId] }
   })
 
-  await Promise.all([publishLocation(id, { lat: position.lat, lng: position.lng, seenAt: seenAt.toISOString() }), refreshUsers(affected)])
+  await Promise.all([
+    publishLocation(id, {
+      lat: position.lat,
+      lng: position.lng,
+      seenAt: seenAt.toISOString(),
+    }),
+    refreshUsers(affected),
+  ])
   return { status }
 }
 

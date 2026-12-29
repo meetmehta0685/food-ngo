@@ -75,7 +75,7 @@ export function DeliveryActions({
       {status === "ACCEPTED" ? (
         <>
           <p className="text-muted-foreground">
-            No volunteer has taken this rescue. Search again, or collect the food yourself.
+            No volunteer is assigned. Search again, or collect the food yourself.
           </p>
           <ActionButton
             icon={UsersThreeIcon}

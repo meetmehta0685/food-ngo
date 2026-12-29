@@ -1,13 +1,7 @@
 "use client"
 
 import { CrosshairIcon, MapPinIcon } from "@phosphor-icons/react"
-import {
-  useEffect,
-  useRef,
-  useState,
-  type Dispatch,
-  type SetStateAction,
-} from "react"
+import { useEffect, useRef, useState } from "react"
 
 import { ActionButton } from "@/components/action-button"
 import { ErrorAlert } from "@/components/error-alert"
@@ -32,16 +26,20 @@ export function AddressField({
   label: string
   placeholder: string
   point: Point | null
-  onPoint: Dispatch<SetStateAction<Point | null>>
+  onPoint: (point: Point) => void
 }) {
   const [address, setAddress] = useState("")
   const [suggestions, setSuggestions] = useState<Place[]>([])
   const search = useRef<AbortController>(null)
+  const latestPoint = useRef(point)
   const input = useRef<HTMLTextAreaElement>(null)
   const locate = useAction()
 
   const cancelSearch = () => search.current?.abort()
   useEffect(() => cancelSearch, [])
+  useEffect(() => {
+    latestPoint.current = point
+  }, [point])
 
   const suggest = (query: string) => {
     cancelSearch()
@@ -77,13 +75,20 @@ export function AddressField({
   const locateDevice = () =>
     locate.run(async () => {
       const { latitude: lat, longitude: lng } = await currentPosition()
-      // A fix can take a while; never replace what the user chose meanwhile.
-      onPoint((current) => (current === point ? { lat, lng } : current))
+
+      // Both steps can take a while; never replace what the user chose meanwhile.
+      if (latestPoint.current !== point) return
+
+      const here = { lat, lng }
+      onPoint(here)
 
       const [place] = await api<Place[]>("GET", `/api/geocode?lat=${lat}&lng=${lng}`).catch(
         () => [],
       )
-      if (place) setAddress((current) => (current === address ? place.address : current))
+
+      if (place && latestPoint.current === here) {
+        setAddress((current) => (current === address ? place.address : current))
+      }
     })
 
   return (
