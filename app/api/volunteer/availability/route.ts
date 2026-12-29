@@ -11,7 +11,9 @@ export const PATCH = userRoute("VOLUNTEER", async ({ request, user }) => {
   await db.volunteerProfile.updateMany({
     where: {
       userId: user.id,
-      assignments: { none: { status: { in: activeRescueStatuses } } },
+      assignments: input.isAvailable
+        ? { none: { status: { in: activeRescueStatuses } } }
+        : undefined,
     },
     data: input.isAvailable
       ? {
