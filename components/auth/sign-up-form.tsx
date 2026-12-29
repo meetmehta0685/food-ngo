@@ -74,7 +74,7 @@ export function SignUpForm() {
   }
 
   return (
-    <form onSubmit={submit} className="flex flex-col gap-7">
+    <form method="post" onSubmit={submit} className="flex flex-col gap-7">
       <ToggleGroup
         label="Your role"
         options={roles}

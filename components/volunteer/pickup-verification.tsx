@@ -26,7 +26,7 @@ export function PickupVerification({ assignmentId }: { assignmentId: string }) {
   }
 
   return (
-    <form onSubmit={submit} className="flex flex-col gap-3 border-t pt-5">
+    <form method="post" onSubmit={submit} className="flex flex-col gap-3 border-t pt-5">
       <Field label="Six-digit code from the donor">
         <Input
           name="code"

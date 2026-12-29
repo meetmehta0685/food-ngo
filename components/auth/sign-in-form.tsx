@@ -39,8 +39,9 @@ export function SignInForm() {
     })
   }
 
+  // Without method="post", submitting before hydration puts the password in the URL.
   return (
-    <form onSubmit={submit} className="flex flex-col gap-5">
+    <form method="post" onSubmit={submit} className="flex flex-col gap-5">
       <Field label="Email address">
         <Input name="email" type="email" autoComplete="email" required />
       </Field>

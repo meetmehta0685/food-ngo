@@ -74,6 +74,7 @@ export function DonationForm() {
 
   return (
     <form
+      method="post"
       onSubmit={submit}
       className="grid gap-6 lg:grid-cols-[minmax(0,1.2fr)_minmax(20rem,0.8fr)] lg:gap-8"
     >

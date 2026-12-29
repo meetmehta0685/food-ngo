@@ -72,8 +72,11 @@ export function AddressField({
     input.current?.focus()
   }
 
-  const locateDevice = () =>
-    locate.run(async () => {
+  const locateDevice = () => {
+    cancelSearch()
+    setSuggestions([])
+
+    return locate.run(async () => {
       const { latitude: lat, longitude: lng } = await currentPosition()
 
       // Both steps can take a while; never replace what the user chose meanwhile.
@@ -90,6 +93,7 @@ export function AddressField({
         setAddress((current) => (current === address ? place.address : current))
       }
     })
+  }
 
   return (
     <div className="flex flex-col gap-3">
