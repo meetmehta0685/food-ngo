@@ -1,73 +1,44 @@
-import { compare } from "bcryptjs";
-import type { NextAuthOptions } from "next-auth";
-import CredentialsProvider from "next-auth/providers/credentials";
+import { compare } from "bcryptjs"
+import type { NextAuthOptions } from "next-auth"
+import CredentialsProvider from "next-auth/providers/credentials"
 
-import { db } from "@/lib/db";
-import { signInSchema } from "@/lib/validations/auth";
+import { db } from "@/lib/db"
+import { signInSchema } from "@/lib/validation"
 
 export const authOptions: NextAuthOptions = {
-  session: {
-    strategy: "jwt",
-  },
-  pages: {
-    signIn: "/sign-in",
-  },
+  session: { strategy: "jwt" },
+  pages: { signIn: "/sign-in" },
   providers: [
     CredentialsProvider({
-      name: "Credentials",
-      credentials: {
-        email: { label: "Email", type: "email" },
-        password: { label: "Password", type: "password" },
-      },
+      credentials: { email: {}, password: {} },
       async authorize(credentials) {
-        const parsed = signInSchema.safeParse(credentials);
+        const parsed = signInSchema.safeParse(credentials)
 
         if (!parsed.success) {
-          return null;
+          return null
         }
 
         const user = await db.user.findUnique({
-          where: { email: parsed.data.email.trim().toLowerCase() },
-        });
+          where: { email: parsed.data.email },
+        })
 
-        if (!user) {
-          return null;
+        if (!user || !(await compare(parsed.data.password, user.passwordHash))) {
+          return null
         }
 
-        const isPasswordValid = await compare(
-          parsed.data.password,
-          user.passwordHash,
-        );
-
-        if (!isPasswordValid) {
-          return null;
-        }
-
-        return {
-          id: user.id,
-          email: user.email,
-          name: user.name,
-          role: user.role,
-        };
+        return { id: user.id, name: user.name, role: user.role }
       },
     }),
   ],
   callbacks: {
-    async jwt({ token, user }) {
-      if (user) {
-        token.userId = user.id;
-        token.role = user.role;
-      }
-
-      return token;
+    jwt({ token, user }) {
+      return user ? { ...token, name: user.name, role: user.role } : token
     },
-    async session({ session, token }) {
-      if (session.user) {
-        session.user.id = token.userId as string;
-        session.user.role = token.role as "DONOR" | "NGO" | "VOLUNTEER";
+    session({ session, token }) {
+      return {
+        ...session,
+        user: { id: token.sub, name: token.name, role: token.role },
       }
-
-      return session;
     },
   },
-};
+}

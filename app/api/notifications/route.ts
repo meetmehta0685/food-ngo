@@ -1,26 +1,16 @@
-import { ok, fail } from "@/lib/api/response"
-import { getApiUser } from "@/lib/auth/api"
+import { userRoute } from "@/lib/api"
 import { db } from "@/lib/db"
 
-export async function GET() {
-  const user = await getApiUser()
+export const GET = userRoute(null, async ({ user }) => ({
+  unread: await db.notification.count({
+    where: { userId: user.id, readAt: null },
+  }),
+}))
 
-  if (!user) {
-    return fail("UNAUTHORIZED", "Sign in required", 401)
-  }
-
-  try {
-    const notifications = await db.notification.findMany({
-      where: { userId: user.id },
-      orderBy: { createdAt: "desc" },
-      take: 40,
-    })
-
-    const unread = notifications.filter((item) => !item.readAt).length
-
-    return ok({ notifications, unread })
-  } catch (error) {
-    console.error("notifications list error", error)
-    return fail("INTERNAL_ERROR", "Failed to load notifications", 500)
-  }
-}
+/** Marks everything as read. */
+export const PATCH = userRoute(null, async ({ user }) => {
+  await db.notification.updateMany({
+    where: { userId: user.id, readAt: null },
+    data: { readAt: new Date() },
+  })
+})

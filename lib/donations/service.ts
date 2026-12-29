@@ -1,607 +1,191 @@
-import {
-  type DonationStatus,
-  type MatchState,
-  type Prisma,
-  type Role,
-} from "@prisma/client"
+import type { Donation } from "@prisma/client"
 
-import { db } from "@/lib/db"
-import { assertTransition } from "@/lib/donations/status"
-import { geocodeAddress } from "@/lib/maps/geocode"
-import { getTopNgoCandidates } from "@/lib/matching/match-ngos"
-import {
-  createInAppNotification,
-  createInAppNotificationsForUsers,
-  sendStatusMilestoneNotifications,
-} from "@/lib/notifications/service"
-import { emitLiveEvents } from "@/lib/realtime/events"
-import type { DonationCreateInput, DonationStatusInput } from "@/lib/validations/donation"
+import { ApiError } from "@/lib/api-error"
+import { db, type Tx } from "@/lib/db"
+import { hasActiveRescue, lockDonation, setDonationStatus } from "@/lib/donations/status"
+import { findNgosInRange } from "@/lib/matching"
+import { notify } from "@/lib/notifications"
+import { refreshUsers } from "@/lib/realtime/server"
+import { offerToNearestVolunteer } from "@/lib/rescue/service"
+import { nextSelfPickupStatus } from "@/lib/status"
+import type { DonationInput, SelfPickupInput } from "@/lib/validation"
 
-type Tx = Prisma.TransactionClient
+const NGOS_ASKED_AT_ONCE = 3
 
-export async function createStatusEvent(
+/** Asks up to `count` more NGOs, nearest first, and returns their user ids. */
+async function askNearestNgos(
   tx: Tx,
-  input: {
-    donationId: string
-    actorUserId: string
-    status: DonationStatus
-    note?: string
-    lat?: number
-    lng?: number
-    recipients: string[]
-  },
+  donation: Donation,
+  actorUserId: string,
+  count: number,
 ) {
-  await tx.donationStatusEvent.create({
-    data: {
-      donationId: input.donationId,
-      actorUserId: input.actorUserId,
-      status: input.status,
-      note: input.note,
-      lat: input.lat,
-      lng: input.lng,
-    },
-  })
+  const ngos = (await findNgosInRange(tx, donation)).slice(0, count)
+  const ngoIds = ngos.map(({ userId }) => userId)
 
-  await emitLiveEvents(
-    input.recipients,
-    input.lat !== undefined && input.lng !== undefined ? "LOCATION_UPDATED" : "STATUS_CHANGED",
-    {
-      donationId: input.donationId,
-      status: input.status,
-      note: input.note,
-      lat: input.lat,
-      lng: input.lng,
-      createdAt: new Date().toISOString(),
-    },
-    tx,
-  )
-}
-
-export async function createDonationForDonor(
-  donorId: string,
-  payload: DonationCreateInput,
-) {
-  let lat = payload.lat
-  let lng = payload.lng
-
-  if (lat === undefined || lng === undefined) {
-    const geocode = await geocodeAddress(payload.address)
-
-    if (!geocode) {
-      throw new Error("COORDINATES_REQUIRED")
-    }
-
-    lat = geocode.lat
-    lng = geocode.lng
+  if (ngos.length === 0) {
+    return ngoIds
   }
 
-  const candidates = await getTopNgoCandidates(lat, lng, 3)
+  await tx.ngoMatchCandidate.createMany({
+    data: ngos.map(({ userId, distanceKm }) => ({
+      donationId: donation.id,
+      ngoUserId: userId,
+      distanceKm,
+    })),
+  })
+  await notify(tx, ngoIds, {
+    title: "New food pickup nearby",
+    body: `${donation.foodType}, ${donation.quantity}. The first NGO to accept gets it.`,
+  })
 
-  const result = await db.$transaction(async (tx) => {
+  if (donation.status !== "NOTIFIED") {
+    await setDonationStatus(tx, donation.id, { status: "NOTIFIED", actorUserId })
+  }
+
+  return ngoIds
+}
+
+function tellDonorNobodyIsLeft(tx: Tx, donation: Donation) {
+  return notify(tx, [donation.donorId], {
+    title: "No NGO available",
+    body: `No NGO in range can take ${donation.foodType} right now.`,
+  })
+}
+
+export async function createDonation(donorId: string, input: DonationInput) {
+  const { donation, ngoIds } = await db.$transaction(async (tx) => {
     const donation = await tx.donation.create({
       data: {
+        ...input,
         donorId,
-        foodType: payload.foodType,
-        quantity: payload.quantity,
-        servesCount: payload.servesCount,
-        estimatedWeightKg: payload.estimatedWeightKg,
-        address: payload.address,
-        lat,
-        lng,
-        pickupBy: payload.pickupBy,
-        notes: payload.notes,
-        status: "REPORTED",
+        statusEvents: { create: { status: "REPORTED", actorUserId: donorId } },
       },
     })
 
-    await createStatusEvent(tx, {
-      donationId: donation.id,
-      actorUserId: donorId,
-      status: "REPORTED",
-      recipients: [donorId],
-    })
+    const ngoIds = await askNearestNgos(tx, donation, donorId, NGOS_ASKED_AT_ONCE)
 
-    await tx.donation.update({
-      where: { id: donation.id },
-      data: { status: "MATCHING" },
-    })
-
-    await createStatusEvent(tx, {
-      donationId: donation.id,
-      actorUserId: donorId,
-      status: "MATCHING",
-      recipients: [donorId],
-    })
-
-    if (candidates.length === 0) {
-      await createInAppNotification(
-        {
-          userId: donorId,
-          donationId: donation.id,
-          type: "SYSTEM",
-          title: "No nearby NGO found",
-          body: "We could not find an NGO in service radius right now.",
-          metadata: { donationId: donation.id },
-        },
-        tx,
-      )
-
-      return {
-        donationId: donation.id,
-        candidates: 0,
-        status: "MATCHING" as const,
-      }
+    if (ngoIds.length === 0) {
+      await tellDonorNobodyIsLeft(tx, donation)
     }
 
-    await tx.ngoMatchCandidate.createMany({
-      data: candidates.map((candidate) => ({
-        donationId: donation.id,
-        ngoUserId: candidate.ngoUserId,
-        distanceKm: candidate.distanceKm,
-        rank: candidate.rank,
-        state: "PENDING",
-      })),
-    })
-
-    await tx.donation.update({
-      where: { id: donation.id },
-      data: { status: "NOTIFIED" },
-    })
-
-    const notifiedNgoIds = candidates.map((candidate) => candidate.ngoUserId)
-
-    await createStatusEvent(tx, {
-      donationId: donation.id,
-      actorUserId: donorId,
-      status: "NOTIFIED",
-      recipients: [donorId, ...notifiedNgoIds],
-    })
-
-    await createInAppNotificationsForUsers(
-      notifiedNgoIds,
-      {
-        donationId: donation.id,
-        type: "NGO_MATCHED",
-        title: "New nearby food pickup",
-        body: `Donation #${donation.id.slice(-6)} is waiting for NGO acceptance.`,
-        metadata: {
-          donationId: donation.id,
-          candidates: candidates.length,
-        },
-      },
-      tx,
-    )
-
-    return {
-      donationId: donation.id,
-      candidates: candidates.length,
-      status: "NOTIFIED" as const,
-    }
+    return { donation, ngoIds }
   })
 
-  return result
+  await refreshUsers([donorId, ...ngoIds])
+  return { donationId: donation.id }
 }
 
-export async function listDonationsByRole(userId: string, role: Role) {
-  if (role === "DONOR") {
-    return db.donation.findMany({
-      where: { donorId: userId },
-      include: {
-        assignedNgo: {
-          select: {
-            id: true,
-            name: true,
-            email: true,
-            ngoProfile: {
-              select: {
-                orgName: true,
-                phone: true,
-              },
-            },
-          },
-        },
-        candidates: {
-          select: {
-            id: true,
-            ngoUserId: true,
-            distanceKm: true,
-            rank: true,
-            state: true,
-          },
-        },
-      },
-      orderBy: { createdAt: "desc" },
-    })
-  }
-
-  if (role === "VOLUNTEER") {
-    return []
-  }
-
-  return db.donation.findMany({
-    where: { assignedNgoId: userId },
-    include: {
-      donor: {
-        select: {
-          id: true,
-          name: true,
-          email: true,
-        },
-      },
-      statusEvents: {
-        orderBy: { createdAt: "asc" },
-      },
-    },
-    orderBy: { updatedAt: "desc" },
-  })
-}
-
-export async function getDonationForUser(
-  donationId: string,
-  userId: string,
-  role: Role,
+export async function respondToMatch(
+  matchId: string,
+  ngoUserId: string,
+  decision: "ACCEPT" | "DECLINE",
 ) {
-  const donation = await db.donation.findUnique({
-    where: { id: donationId },
-    include: {
-      donor: {
-        select: {
-          id: true,
-          name: true,
-          email: true,
-        },
-      },
-      assignedNgo: {
-        select: {
-          id: true,
-          name: true,
-          email: true,
-          ngoProfile: true,
-        },
-      },
-      candidates: {
-        include: {
-          ngoUser: {
-            select: {
-              id: true,
-              name: true,
-              email: true,
-              ngoProfile: true,
-            },
-          },
-        },
-        orderBy: { rank: "asc" },
-      },
-      statusEvents: {
-        include: {
-          actor: {
-            select: {
-              id: true,
-              name: true,
-              role: true,
-            },
-          },
-        },
-        orderBy: { createdAt: "asc" },
-      },
-    },
-  })
+  const { donationId, affected } = await db.$transaction(async (tx) => {
+    const match = await tx.ngoMatchCandidate.findUnique({
+      where: { id: matchId, ngoUserId },
+    })
+    const donation = match && (await lockDonation(tx, match.donationId))
 
-  if (!donation) {
-    return null
-  }
-
-  if (role === "DONOR" && donation.donorId !== userId) {
-    return null
-  }
-
-  if (role === "NGO") {
-    const hasCandidate = donation.candidates.some((candidate) => candidate.ngoUserId === userId)
-    const isAssigned = donation.assignedNgoId === userId
-
-    if (!hasCandidate && !isAssigned) {
-      return null
+    if (!donation) {
+      throw new ApiError(404, "Rescue request not found.")
     }
-  }
 
-  if (role === "VOLUNTEER") {
-    return null
-  }
+    const pending = donation.matches.filter(({ state }) => state === "PENDING")
+    const others = pending.filter(({ id }) => id !== matchId)
 
-  return donation
-}
+    // Accepting expires every other match, so only one NGO can pass this.
+    if (pending.length === others.length) {
+      throw new ApiError(409, "This request was already resolved.")
+    }
 
-export async function respondToMatchCandidate(input: {
-  candidateId: string
-  ngoUserId: string
-  decision: "ACCEPT" | "DECLINE"
-}) {
-  const current = await db.ngoMatchCandidate.findUnique({
-    where: { id: input.candidateId },
-    include: {
-      donation: {
-        include: {
-          donor: {
-            select: {
-              id: true,
-              name: true,
-              email: true,
-            },
-          },
-        },
-      },
-      ngoUser: {
-        select: {
-          id: true,
-          name: true,
-          email: true,
-        },
-      },
-    },
-  })
+    const affected = [donation.donorId]
 
-  if (!current || current.ngoUserId !== input.ngoUserId) {
-    throw new Error("MATCH_NOT_FOUND")
-  }
-
-  if (current.state !== "PENDING") {
-    throw new Error("MATCH_ALREADY_RESOLVED")
-  }
-
-  if (input.decision === "DECLINE") {
-    return db.$transaction(async (tx) => {
+    if (decision === "DECLINE") {
       await tx.ngoMatchCandidate.update({
-        where: { id: input.candidateId },
+        where: { id: matchId },
         data: { state: "DECLINED" },
       })
 
-      const pendingLeft = await tx.ngoMatchCandidate.count({
-        where: {
-          donationId: current.donationId,
-          state: "PENDING",
-        },
-      })
+      const replacement = await askNearestNgos(tx, donation, ngoUserId, 1)
+      affected.push(...replacement)
 
-      if (pendingLeft === 0) {
-        const donation = await tx.donation.findUnique({
-          where: { id: current.donationId },
+      if (replacement.length + others.length === 0) {
+        await setDonationStatus(tx, donation.id, {
+          status: "REPORTED",
+          actorUserId: ngoUserId,
+          note: "Every NGO in range declined",
         })
-
-        if (donation?.assignedNgoId === null && donation.status === "NOTIFIED") {
-          await tx.donation.update({
-            where: { id: donation.id },
-            data: { status: "MATCHING" },
-          })
-
-          await createStatusEvent(tx, {
-            donationId: donation.id,
-            actorUserId: input.ngoUserId,
-            status: "MATCHING",
-            note: "All notified NGOs declined",
-            recipients: [donation.donorId],
-          })
-
-          await createInAppNotification(
-            {
-              userId: donation.donorId,
-              donationId: donation.id,
-              type: "SYSTEM",
-              title: "No NGO accepted yet",
-              body: "All notified NGOs declined. Keep request active while we continue matching.",
-            },
-            tx,
-          )
-        }
+        await tellDonorNobodyIsLeft(tx, donation)
+      }
+    } else {
+      if (donation.pickupBy <= new Date()) {
+        throw new ApiError(409, "The pickup deadline has passed.")
       }
 
-      await emitLiveEvents(
-        [current.donation.donorId, input.ngoUserId],
-        "MATCH_UPDATED",
-        {
-          donationId: current.donationId,
-          candidateId: current.id,
-          state: "DECLINED",
-        },
-        tx,
-      )
-
-      return {
-        donationId: current.donationId,
-        state: "DECLINED" as MatchState,
-      }
-    })
-  }
-
-  const acceptedResult = await db.$transaction(async (tx) => {
-    const refreshed = await tx.ngoMatchCandidate.findUnique({
-      where: { id: input.candidateId },
-      include: {
-        donation: true,
-      },
-    })
-
-    if (!refreshed || refreshed.state !== "PENDING") {
-      throw new Error("MATCH_ALREADY_RESOLVED")
-    }
-
-    const claim = await tx.donation.updateMany({
-      where: {
-        id: refreshed.donationId,
-        assignedNgoId: null,
-        status: { in: ["NOTIFIED", "MATCHING"] },
-      },
-      data: {
-        assignedNgoId: refreshed.ngoUserId,
-        status: "ACCEPTED",
-      },
-    })
-
-    if (claim.count === 0) {
-      await tx.ngoMatchCandidate.update({
-        where: { id: refreshed.id },
+      await tx.ngoMatchCandidate.updateMany({
+        where: { donationId: donation.id, state: "PENDING" },
         data: { state: "EXPIRED" },
       })
+      await tx.ngoMatchCandidate.update({
+        where: { id: matchId },
+        data: { state: "ACCEPTED" },
+      })
+      await tx.donation.update({
+        where: { id: donation.id },
+        data: { assignedNgoId: ngoUserId },
+      })
+      await setDonationStatus(tx, donation.id, {
+        status: "ACCEPTED",
+        actorUserId: ngoUserId,
+      })
 
-      return {
-        accepted: false,
-        donationId: refreshed.donationId,
-      }
+      const volunteerId = await offerToNearestVolunteer(tx, donation, ngoUserId)
+      affected.push(...others.map((other) => other.ngoUserId))
+      if (volunteerId) affected.push(volunteerId)
     }
 
-    await tx.ngoMatchCandidate.update({
-      where: { id: refreshed.id },
-      data: { state: "ACCEPTED" },
-    })
-
-    await tx.ngoMatchCandidate.updateMany({
-      where: {
-        donationId: refreshed.donationId,
-        id: { not: refreshed.id },
-        state: "PENDING",
-      },
-      data: { state: "EXPIRED" },
-    })
-
-    const donation = await tx.donation.findUnique({
-      where: { id: refreshed.donationId },
-      include: {
-        donor: {
-          select: {
-            id: true,
-            name: true,
-            email: true,
-          },
-        },
-        assignedNgo: {
-          select: {
-            id: true,
-            name: true,
-            email: true,
-          },
-        },
-      },
-    })
-
-    if (!donation || !donation.assignedNgo) {
-      throw new Error("DONATION_NOT_FOUND")
-    }
-
-    await createStatusEvent(tx, {
-      donationId: donation.id,
-      actorUserId: input.ngoUserId,
-      status: "ACCEPTED",
-      recipients: [donation.donorId, donation.assignedNgoId as string],
-    })
-
-    await emitLiveEvents(
-      [donation.donorId, donation.assignedNgoId as string],
-      "MATCH_UPDATED",
-      {
-        donationId: donation.id,
-        candidateId: refreshed.id,
-        state: "ACCEPTED",
-      },
-      tx,
-    )
-
-    return {
-      accepted: true,
-      donationId: donation.id,
-      donor: donation.donor,
-      ngo: donation.assignedNgo,
-    }
+    return { donationId: donation.id, affected }
   })
 
-  if (acceptedResult.accepted) {
-    if (!acceptedResult.donor) {
-      throw new Error("DONATION_ALREADY_ASSIGNED")
-    }
-
-    return {
-      donationId: acceptedResult.donationId,
-      state: "ACCEPTED" as MatchState,
-    }
-  }
-
-  throw new Error("DONATION_ALREADY_ASSIGNED")
+  await refreshUsers([ngoUserId, ...affected])
+  return { donationId }
 }
 
-export async function updateAssignedDonationStatus(
+/** Advances a donation the NGO is collecting without a volunteer. */
+export async function advanceSelfPickup(
   donationId: string,
   ngoUserId: string,
-  payload: DonationStatusInput,
+  { nextStatus, location }: SelfPickupInput,
 ) {
-  const updated = await db.$transaction(async (tx) => {
-    const donation = await tx.donation.findUnique({
-      where: { id: donationId },
-      include: {
-        donor: {
-          select: {
-            id: true,
-            name: true,
-            email: true,
-          },
-        },
-        assignedNgo: {
-          select: {
-            id: true,
-            name: true,
-            email: true,
-          },
-        },
-      },
-    })
+  const donorId = await db.$transaction(async (tx) => {
+    const donation = await lockDonation(tx, donationId)
 
-    if (!donation || donation.assignedNgoId !== ngoUserId || !donation.assignedNgo) {
-      throw new Error("FORBIDDEN")
+    if (donation?.assignedNgoId !== ngoUserId) {
+      throw new ApiError(404, "Donation not found.")
     }
 
-    assertTransition(donation.status, payload.nextStatus)
+    if (
+      nextStatus !== nextSelfPickupStatus(donation.status) ||
+      hasActiveRescue(donation)
+    ) {
+      throw new ApiError(409, "This donation has already moved on.")
+    }
 
-    const next = await tx.donation.update({
-      where: { id: donationId },
-      data: {
-        status: payload.nextStatus,
-      },
-      include: {
-        donor: {
-          select: {
-            id: true,
-            name: true,
-            email: true,
-          },
-        },
-        assignedNgo: {
-          select: {
-            id: true,
-            name: true,
-            email: true,
-          },
-        },
-      },
-    })
-
-    await createStatusEvent(tx, {
-      donationId,
+    await setDonationStatus(tx, donationId, {
+      status: nextStatus,
       actorUserId: ngoUserId,
-      status: payload.nextStatus,
-      note: payload.note,
-      lat: payload.lat,
-      lng: payload.lng,
-      recipients: [next.donorId, ngoUserId],
+      ...location,
     })
 
-    return next
+    if (nextStatus === "DELIVERED") {
+      await notify(tx, [donation.donorId], {
+        title: "Delivery complete",
+        body: `The NGO received ${donation.foodType}.`,
+      })
+    }
+
+    return donation.donorId
   })
 
-  if (updated.status === "DELIVERED") {
-    await sendStatusMilestoneNotifications({
-      donationId: updated.id,
-      donor: updated.donor,
-      ngo: updated.assignedNgo,
-      status: "DELIVERED",
-    })
-  }
-
-  return updated
+  await refreshUsers([donorId, ngoUserId])
 }

@@ -1,32 +1,22 @@
-import { neonConfig } from "@neondatabase/serverless"
-import { PrismaNeon } from "@prisma/adapter-neon"
-import { PrismaClient } from "@prisma/client"
-import ws from "ws"
+import { PrismaPg } from "@prisma/adapter-pg"
+import { PrismaClient, type Prisma } from "@prisma/client"
 
-declare global {
-  var prisma: PrismaClient | undefined
-}
+export type Tx = Prisma.TransactionClient
+
+const globalForPrisma = globalThis as { prisma?: PrismaClient }
 
 const connectionString =
-  process.env.POSTGRES_PRISMA_URL ??
-  process.env.POSTGRES_URL ??
-  process.env.DATABASE_URL
+  process.env.POSTGRES_PRISMA_URL || process.env.DATABASE_URL
 
 if (!connectionString) {
-  throw new Error(
-    "Missing database connection string. Set POSTGRES_PRISMA_URL or DATABASE_URL.",
-  )
+  throw new Error("Set POSTGRES_PRISMA_URL or DATABASE_URL.")
 }
 
-neonConfig.webSocketConstructor = ws
-
 export const db =
-  global.prisma ??
-  new PrismaClient({
-    adapter: new PrismaNeon({ connectionString }),
-    log: ["error"],
-  })
+  globalForPrisma.prisma ??
+  new PrismaClient({ adapter: new PrismaPg({ connectionString }) })
 
+// Hot reloads re-evaluate this module; reuse the pool instead of leaking one.
 if (process.env.NODE_ENV !== "production") {
-  global.prisma = db
+  globalForPrisma.prisma = db
 }

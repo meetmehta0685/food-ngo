@@ -5,3 +5,5 @@ The user correctly distinguished the donation lifecycle from the rescue-assignme
 **Evidence:** Answered Lesson 2 questions 1–3 correctly in sequence.
 
 **Implications:** The user can now reason about aggregate state, attempt state, retryable terminal outcomes, and handoff guards. Next, teach authentication and authorization boundaries or trace volunteer dispatch and offer expiry in detail.
+
+**Since then:** the code was simplified on 29 December 2026. The three points above still hold, but the donation now moves to `PICKUP_IN_PROGRESS` when a volunteer accepts. Lesson 2 describes the current code.

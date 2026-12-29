@@ -9,7 +9,7 @@ Placements are approaching, and the user wants enough project fluency to explain
 - Give a two-minute architecture walkthrough without reading the repository.
 - Trace a donation from the donor request to NGO matching, volunteer delivery, and final confirmation.
 - Explain why the project uses separate donation and rescue-assignment state machines.
-- Locate the right route handler, domain service, schema, worker, and test when investigating a feature.
+- Locate the right route handler, domain service, schema, and test when investigating a feature.
 - Discuss authentication, transactions, retries, realtime delivery, and failure cases in interview language.
 
 ## Constraints

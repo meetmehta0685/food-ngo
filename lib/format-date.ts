@@ -1,22 +1,16 @@
-const APP_LOCALE = "en-IN"
-const APP_TIME_ZONE = "Asia/Kolkata"
+const TIME_ZONE = "Asia/Kolkata"
 
-const dateTimeFormatter = new Intl.DateTimeFormat(APP_LOCALE, {
+const dateTime = new Intl.DateTimeFormat("en-IN", {
   dateStyle: "medium",
+  timeStyle: "short",
+  timeZone: TIME_ZONE,
+})
+
+const time = new Intl.DateTimeFormat("en-IN", {
   timeStyle: "medium",
-  timeZone: APP_TIME_ZONE,
+  timeZone: TIME_ZONE,
 })
 
-const timeFormatter = new Intl.DateTimeFormat(APP_LOCALE, {
-  hour: "2-digit",
-  minute: "2-digit",
-  timeZone: APP_TIME_ZONE,
-})
+export const formatDateTime = (value: Date) => dateTime.format(value)
 
-export function formatAppDateTime(value: Date | string) {
-  return dateTimeFormatter.format(new Date(value))
-}
-
-export function formatAppTime(value: Date | string) {
-  return timeFormatter.format(new Date(value))
-}
+export const formatTime = (value: Date) => time.format(value)

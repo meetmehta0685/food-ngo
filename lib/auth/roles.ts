@@ -1,17 +1,7 @@
-export type AppRole = "DONOR" | "NGO" | "VOLUNTEER"
+import type { Role } from "@prisma/client"
 
-export function getRoleHomePath(role?: AppRole | null) {
-  if (role === "DONOR") {
-    return "/donor/requests"
-  }
-
-  if (role === "NGO") {
-    return "/ngo/inbox"
-  }
-
-  if (role === "VOLUNTEER") {
-    return "/volunteer"
-  }
-
-  return null
+export const roleHome: Record<Role, string> = {
+  DONOR: "/donor/requests",
+  NGO: "/ngo/inbox",
+  VOLUNTEER: "/volunteer",
 }

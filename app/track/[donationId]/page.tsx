@@ -1,84 +1,33 @@
-import { getServerSession } from "next-auth"
-import { notFound, redirect } from "next/navigation"
+import { notFound } from "next/navigation"
 
 import { PageHeader } from "@/components/layout/page-header"
-import { TrackingBoard } from "@/components/tracking/tracking-board"
+import { MapView } from "@/components/maps"
+import { PickupOtpCard } from "@/components/tracking/pickup-otp-card"
+import { StatusTimeline } from "@/components/tracking/status-timeline"
+import { Badge } from "@/components/ui/badge"
+import { Card, CardHeader } from "@/components/ui/card"
+import { requireUser } from "@/lib/auth/session"
 import { db } from "@/lib/db"
-import { authOptions } from "@/lib/auth/options"
+import { lastNgoLocation, timelineInclude } from "@/lib/donations/timeline"
+import { donationLabel } from "@/lib/status"
 
-type PageProps = {
+export const metadata = { title: "Track a rescue" }
+
+export default async function TrackingPage({
+  params,
+}: {
   params: Promise<{ donationId: string }>
-}
-
-export default async function TrackingPage({ params }: PageProps) {
-  const session = await getServerSession(authOptions)
-
-  if (!session?.user?.id) {
-    redirect("/sign-in")
-  }
-
+}) {
+  const user = await requireUser("DONOR")
   const { donationId } = await params
-
   const donation = await db.donation.findUnique({
-    where: { id: donationId },
+    where: { id: donationId, donorId: user.id },
     include: {
-      donor: {
-        select: {
-          id: true,
-          name: true,
-        },
-      },
-      assignedNgo: {
-        select: {
-          id: true,
-          name: true,
-          ngoProfile: {
-            select: {
-              lat: true,
-              lng: true,
-              orgName: true,
-            },
-          },
-        },
-      },
-      statusEvents: {
-        include: {
-          actor: {
-            select: {
-              name: true,
-              role: true,
-            },
-          },
-        },
-        orderBy: { createdAt: "asc" },
-      },
+      ...timelineInclude,
+      assignedNgo: true,
       rescueAssignments: {
-        where: {
-          status: {
-            in: [
-              "ACCEPTED",
-              "EN_ROUTE_TO_PICKUP",
-              "ARRIVED_AT_PICKUP",
-              "PICKED_UP",
-              "EN_ROUTE_TO_NGO",
-              "ARRIVED_AT_NGO",
-            ],
-          },
-        },
-        select: {
-          id: true,
-          status: true,
-          lastLat: true,
-          lastLng: true,
-          lastLocationAt: true,
-          volunteer: {
-            select: {
-              name: true,
-            },
-          },
-        },
-        orderBy: { createdAt: "desc" },
-        take: 1,
+        where: { status: "ARRIVED_AT_PICKUP" },
+        select: { id: true },
       },
     },
   })
@@ -87,23 +36,36 @@ export default async function TrackingPage({ params }: PageProps) {
     notFound()
   }
 
-  const hasAccess =
-    donation.donorId === session.user.id || donation.assignedNgoId === session.user.id
-
-  if (!hasAccess) {
-    notFound()
-  }
+  const ngo = donation.assignedNgo
+  const [arrivedAssignment] = donation.rescueAssignments
 
   return (
     <div className="flex flex-col gap-10">
       <PageHeader
-        title="Delivery transparency board"
-        description="Donors manage pickup verification while assigned NGOs receive live volunteer tracking."
+        title={donation.foodType}
+        description={`${donation.quantity}, pickup from ${donation.address}`}
+        actions={<Badge>{donationLabel(donation)}</Badge>}
       />
-      <TrackingBoard
-        donation={donation}
-        viewerIsDonor={donation.donorId === session.user.id}
-      />
+      <div className="grid gap-8 lg:grid-cols-[minmax(0,1.15fr)_minmax(20rem,0.85fr)]">
+        <Card>
+          <CardHeader
+            title="Pickup handoff"
+            description="For privacy, only the assigned NGO sees the volunteer's live location."
+          />
+          {arrivedAssignment ? (
+            <PickupOtpCard key={arrivedAssignment.id} assignmentId={arrivedAssignment.id} />
+          ) : null}
+          <MapView
+            pickup={{ lat: donation.lat, lng: donation.lng, label: "Pickup" }}
+            ngo={ngo && { lat: ngo.lat, lng: ngo.lng, label: ngo.orgName }}
+            courier={lastNgoLocation(donation.statusEvents)}
+          />
+        </Card>
+        <Card>
+          <CardHeader title="Timeline" />
+          <StatusTimeline status={donation.status} events={donation.statusEvents} />
+        </Card>
+      </div>
     </div>
   )
 }

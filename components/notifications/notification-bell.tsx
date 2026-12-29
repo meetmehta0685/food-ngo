@@ -1,67 +1,82 @@
 "use client"
 
 import { BellIcon } from "@phosphor-icons/react"
-import Link from "next/link"
-import { useEffect, useState } from "react"
+import { useRouter } from "next/navigation"
+import { useEffect, useEffectEvent, useRef, useState } from "react"
+import { toast } from "sonner"
 
-import { Button } from "@/components/ui/button"
+import { ButtonLink } from "@/components/button-link"
 import { Badge } from "@/components/ui/badge"
+import { api } from "@/lib/api-client"
+import { userChannel } from "@/lib/realtime/channels"
+import { useChannel } from "@/lib/realtime/use-channel"
 
-type NotificationResponse = {
-  unread: number
+const READ_EVENT = "notifications:read"
+const POLL_MS = 30_000
+
+/** Tells the bell that everything has been read. */
+export const notificationsRead = () => {
+  window.dispatchEvent(new Event(READ_EVENT))
 }
 
-export function NotificationBell() {
+/** The unread count, and the signal that keeps the open page up to date. */
+export function NotificationBell({ userId }: { userId: string }) {
+  const router = useRouter()
   const [unread, setUnread] = useState(0)
+  const previous = useRef<number | null>(null)
+
+  const loadUnread = () =>
+    api<{ unread: number }>("GET", "/api/notifications").then(
+      (result) => {
+        if (previous.current !== null && result.unread > previous.current) {
+          toast.info("You have a new notification.")
+        }
+
+        previous.current = result.unread
+        setUnread(result.unread)
+      },
+      () => {}, // The next poll tries again.
+    )
+
+  const sync = async () => {
+    await loadUnread()
+    router.refresh()
+  }
+
+  useChannel(userChannel(userId), sync)
+
+  const onMount = useEffectEvent(loadUnread)
+  const onPoll = useEffectEvent(sync)
 
   useEffect(() => {
-    let mounted = true
+    void onMount()
 
-    const load = async () => {
-      try {
-        const response = await fetch("/api/notifications", { cache: "no-store" })
-
-        if (!response.ok) {
-          return
-        }
-
-        const payload = (await response.json()) as NotificationResponse
-
-        if (mounted) {
-          setUnread(payload.unread ?? 0)
-        }
-      } catch (error) {
-        console.error("notification bell fetch error", error)
-      }
+    // Covers realtime outages; shorter than a volunteer offer stays open.
+    const interval = setInterval(() => void onPoll(), POLL_MS)
+    const clear = () => {
+      previous.current = 0
+      setUnread(0)
     }
-
-    const refresh = () => {
-      void load()
-    }
-
-    void load()
-    window.addEventListener("notifications:refresh", refresh)
+    window.addEventListener(READ_EVENT, clear)
 
     return () => {
-      mounted = false
-      window.removeEventListener("notifications:refresh", refresh)
+      clearInterval(interval)
+      window.removeEventListener(READ_EVENT, clear)
     }
   }, [])
 
   return (
     <span className="relative inline-flex">
-      <Button
-        render={<Link href="/notifications" />}
-        nativeButton={false}
+      <ButtonLink
+        href="/notifications"
         variant="ghost"
         size="icon"
-        aria-label="Open notifications"
-        className="rounded-md"
+        aria-label={`Notifications, ${unread} unread`}
       >
         <BellIcon weight={unread > 0 ? "fill" : "regular"} />
-      </Button>
+      </ButtonLink>
       {unread > 0 ? (
-        <Badge className="bg-warning text-warning-foreground ring-background pointer-events-none absolute -right-0.5 -top-0.5 h-5 min-w-5 justify-center px-1 ring-2">
+        <Badge variant="warning" className="pointer-events-none absolute -top-0.5 -right-0.5 h-5 px-1.5">
           {unread > 9 ? "9+" : unread}
         </Badge>
       ) : null}

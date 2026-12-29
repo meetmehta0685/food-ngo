@@ -1,27 +1,58 @@
 "use client"
 
-import dynamic from "next/dynamic"
+import { Marker, type MapMouseEvent } from "maplibre-gl"
+import { useEffect, useEffectEvent } from "react"
 
-const DynamicMapPicker = dynamic(
-  () => import("@/components/maps/map-picker-client").then((module) => module.MapPickerClient),
-  {
-    ssr: false,
-    loading: () => (
-      <div className="bg-muted/30 text-muted-foreground flex h-80 w-full items-center justify-center rounded-lg border text-xs">
-        Loading map picker...
-      </div>
-    ),
-  },
-)
+import { useMap } from "@/components/maps/use-map"
+import type { Point } from "@/lib/geo"
 
+const INDIA = { lat: 22.5, lng: 79 }
+
+/** A map with one pin, placed by clicking or dragging. */
 export function MapPicker({
-  lat,
-  lng,
+  point,
   onChange,
 }: {
-  lat: number
-  lng: number
-  onChange: (lat: number, lng: number) => void
+  point: Point | null
+  onChange: (point: Point) => void
 }) {
-  return <DynamicMapPicker lat={lat} lng={lng} onChange={onChange} />
+  const { containerRef, map } = useMap(point ?? INDIA, point ? 15 : 3.5)
+  const handleChange = useEffectEvent(({ lat, lng }: Point) => onChange({ lat, lng }))
+
+  useEffect(() => {
+    if (!map) {
+      return
+    }
+
+    const handleClick = (event: MapMouseEvent) => handleChange(event.lngLat)
+    map.on("click", handleClick)
+    return () => {
+      map.off("click", handleClick)
+    }
+  }, [map])
+
+  useEffect(() => {
+    if (!map || !point) {
+      return
+    }
+
+    const marker = new Marker({ color: "var(--primary)", draggable: true })
+      .setLngLat(point)
+      .addTo(map)
+    marker.on("dragend", () => handleChange(marker.getLngLat()))
+    map.easeTo({ center: point, zoom: Math.max(map.getZoom(), 15) })
+
+    return () => {
+      marker.remove()
+    }
+  }, [map, point])
+
+  return (
+    <div
+      ref={containerRef}
+      role="application"
+      aria-label="Pick a location on the map"
+      className="h-80 w-full rounded-lg border"
+    />
+  )
 }

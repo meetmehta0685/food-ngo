@@ -1,325 +1,242 @@
+import type { CSSProperties } from "react"
+
 import { cn } from "@/lib/utils"
 
-export type KolamStage = {
-  key: string
-  label: string
-  detail?: string
-}
-
+type KolamStage = { label: string; detail?: string }
 type StageState = "done" | "live" | "pending"
 
-type KolamRouteProps = {
-  stages: readonly KolamStage[]
-  current: number
-  complete?: boolean
-  tone?: "threshold" | "sheet"
-  orientation?: "horizontal" | "vertical" | "responsive"
-  animate?: boolean
-  size?: "default" | "compact" | "hero"
-  label?: string
-  showLabels?: boolean
-  className?: string
-}
+/** How far the drawing swings around its line, in the units of STEP. */
+type Scale = { gap: number; rings: number[]; dot: number }
 
 const STEP = 100
+const NORMAL: Scale = { gap: 22, rings: [-2.6, -1, 1, 2.6], dot: 1.6 }
+const HERO: Scale = { gap: 40, rings: [-3.4, -2.15, -1, 1, 2.15, 3.4], dot: 2.6 }
 
-type Scale = { gap: number; rings: number[] }
-const SCALES: Record<"default" | "hero", Scale> = {
-  default: { gap: 22, rings: [-2.6, -1, 1, 2.6] },
-  hero: { gap: 40, rings: [-3.4, -2.15, -1, 1, 2.15, 3.4] },
-}
+const halfWidth = ({ gap, rings }: Scale) => gap * (Math.max(...rings) + 0.6)
+const crossRatio = (scale: Scale) => (halfWidth(scale) * 2) / STEP
 
-function halfOf(scale: Scale) {
-  return scale.gap * (Math.max(...scale.rings) + 0.6)
-}
+const stageState = (index: number, current: number): StageState =>
+  index < current ? "done" : index === current ? "live" : "pending"
 
-// Cross-axis to step ratio of the drawing; the vertical layout sizes its column from it so nodes land on label rows.
-function crossRatio(scale: Scale) {
-  return (halfOf(scale) * 2) / STEP
-}
+const stateText = { done: "done", live: "in progress", pending: "not yet" }
 
-function stageState(index: number, current: number, complete: boolean): StageState {
-  if (index < current || (complete && index === current)) return "done"
-  if (index === current) return "live"
-  return "pending"
-}
-
-const stateText: Record<StageState, string> = {
-  done: "done",
-  live: "in progress",
-  pending: "not yet",
-}
-
-function geometry(count: number, scale: Scale) {
-  const GAP = scale.gap
-  const nodes = Array.from({ length: count }, (_, i) => ({ x: i * STEP, y: 0 }))
-  // Each segment wraps ~270° around its lattice dot and crosses itself beneath it, the knot a kolam line makes.
-  const arches = nodes.slice(0, -1).map((node, i) => {
-    const next = nodes[i + 1]
-    const dir = i % 2 === 0 ? -1 : 1
-    const mid = node.x + STEP / 2
-    const cy = dir * GAP
-    const r = GAP * 0.95
-    const o = r * Math.SQRT1_2
-    const entry = { x: mid - o, y: cy - dir * o }
-    const exit = { x: mid + o, y: cy - dir * o }
-    const sweep = dir === -1 ? 1 : 0
-    const d =
-      `C ${node.x + STEP * 0.3} 0 ${entry.x + r * 0.6} ${entry.y - dir * r * 0.6} ${entry.x} ${entry.y} ` +
-      `A ${r} ${r} 0 1 ${sweep} ${exit.x} ${exit.y} ` +
-      `C ${exit.x - r * 0.6} ${exit.y - dir * r * 0.6} ${next.x - STEP * 0.3} 0 ${next.x} 0`
-    return { d, dot: { x: mid, y: cy } }
-  })
-  const lattice: { x: number; y: number }[] = []
-  for (let x = -STEP / 2; x <= (count - 1) * STEP + STEP / 2; x += STEP / 2) {
-    for (const ring of scale.rings) lattice.push({ x, y: ring * GAP })
+/**
+ * A rescue drawn as one kolam line looping past a dot per stage.
+ * Stages before `current` are done, so `current === stages.length` is complete.
+ */
+export function KolamRoute({
+  variant,
+  stages,
+  current,
+  label,
+}: {
+  variant: "strip" | "list" | "hero"
+  stages: readonly KolamStage[]
+  current: number
+  label: string
+}) {
+  if (variant === "strip") {
+    return (
+      <div
+        role="img"
+        aria-label={label}
+        className="mx-auto w-full"
+        style={{
+          maxWidth: `${stages.length * 7}rem`,
+          aspectRatio: `${stages.length} / ${crossRatio(NORMAL)}`,
+        }}
+      >
+        <KolamDrawing count={stages.length} current={current} scale={NORMAL} />
+      </div>
+    )
   }
-  return { nodes, arches, lattice }
+
+  const list = { stages, current, label }
+  const detailed = stages.some(({ detail }) => detail)
+
+  return variant === "hero" ? (
+    <div className="lg:pl-8">
+      <KolamList {...list} scale={NORMAL} row="6rem" animate className="sm:hidden" />
+      <KolamList
+        {...list}
+        scale={HERO}
+        row="clamp(5rem, 11vh, 7rem)"
+        animate
+        className="hidden text-xl sm:grid"
+      />
+    </div>
+  ) : (
+    <KolamList {...list} scale={NORMAL} row={detailed ? "6rem" : "3.25rem"} />
+  )
 }
 
-function pathFor(arches: { d: string }[], from: number, to: number) {
-  if (to <= from) return ""
-  return `M ${from * STEP} 0 ` + arches.slice(from, to).map((a) => a.d).join(" ")
+function KolamList({
+  stages,
+  current,
+  label,
+  scale,
+  row,
+  animate = false,
+  className,
+}: {
+  stages: readonly KolamStage[]
+  current: number
+  label: string
+  scale: Scale
+  row: string
+  animate?: boolean
+  className?: string
+}) {
+  // A finished list illustrates the route, so its stages have no state to read.
+  const complete = current >= stages.length
+
+  return (
+    <div
+      className={cn("grid gap-x-4 sm:gap-x-6", className)}
+      style={{
+        gridTemplateColumns: `calc(${row} * ${crossRatio(scale)}) minmax(0, 1fr)`,
+      }}
+    >
+      <div style={{ height: `calc(${row} * ${stages.length})` }}>
+        <KolamDrawing
+          count={stages.length}
+          current={current}
+          scale={scale}
+          vertical
+          animate={animate}
+        />
+      </div>
+      <ol
+        aria-label={label}
+        className="grid"
+        style={{ gridTemplateRows: `repeat(${stages.length}, ${row})` }}
+      >
+        {stages.map((stage, index) => {
+          const state = stageState(index, current)
+
+          return (
+            <li key={stage.label} className="flex min-w-0 flex-col justify-center gap-0.5">
+              <span className={cn("leading-tight font-semibold", state === "pending" && "opacity-75")}>
+                {stage.label}
+                {complete ? null : <span className="sr-only">, {stateText[state]}</span>}
+              </span>
+              {stage.detail ? (
+                <span className="text-[0.9em] leading-snug opacity-80">{stage.detail}</span>
+              ) : null}
+            </li>
+          )
+        })}
+      </ol>
+    </div>
+  )
 }
 
-function KolamSvg({
+/** The loop between two stages: three quarters of the way around a dot. */
+function loop(index: number, gap: number) {
+  const side = index % 2 === 0 ? -1 : 1
+  const start = index * STEP
+  const dot = { x: start + STEP / 2, y: side * gap }
+  const radius = gap * 0.95
+  const offset = radius * Math.SQRT1_2
+  const pull = radius * 0.6
+  const y = dot.y - side * offset
+  const entry = dot.x - offset
+  const exit = dot.x + offset
+
+  return {
+    dot,
+    path:
+      `C ${start + STEP * 0.3} 0 ${entry + pull} ${y - side * pull} ${entry} ${y} ` +
+      `A ${radius} ${radius} 0 1 ${side === -1 ? 1 : 0} ${exit} ${y} ` +
+      `C ${exit - pull} ${y - side * pull} ${start + STEP * 0.7} 0 ${start + STEP} 0`,
+  }
+}
+
+function KolamDrawing({
   count,
   current,
-  complete,
-  vertical,
-  animate,
   scale,
+  vertical = false,
+  animate = false,
 }: {
   count: number
   current: number
-  complete: boolean
-  vertical: boolean
-  animate: boolean
   scale: Scale
+  vertical?: boolean
+  animate?: boolean
 }) {
-  const { nodes, arches, lattice } = geometry(count, scale)
-  const HALF = halfOf(scale)
-  const reached = Math.max(0, Math.min(current, count - 1))
-  const width = (count - 1) * STEP
-  const pad = STEP / 2
-  const viewBox = vertical
-    ? `${-HALF} ${-pad} ${HALF * 2} ${width + pad * 2}`
-    : `${-pad} ${-HALF} ${width + pad * 2} ${HALF * 2}`
-  const transform = vertical ? "rotate(90) scale(1 -1)" : undefined
+  const half = halfWidth(scale)
+  const length = count * STEP
+  const loops = Array.from({ length: count - 1 }, (_, index) => loop(index, scale.gap))
+  const line = (segments: typeof loops) => `M 0 0 ${segments.map(({ path }) => path).join(" ")}`
+  const drawn = loops.slice(0, current)
+  const lattice = Array.from({ length: count * 2 + 1 }, (_, column) =>
+    scale.rings.map((ring) => ({ x: (column - 1) * (STEP / 2), y: ring * scale.gap })),
+  ).flat()
 
   return (
     <svg
-      viewBox={viewBox}
-      className="block h-full w-full overflow-visible"
-      preserveAspectRatio="none"
+      viewBox={
+        vertical
+          ? `${-half} ${-STEP / 2} ${half * 2} ${length}`
+          : `${-STEP / 2} ${-half} ${length} ${half * 2}`
+      }
+      className="block size-full overflow-visible"
       aria-hidden="true"
-      focusable="false"
     >
-      <g transform={transform}>
-        <g className={cn("fill-current", scale === SCALES.hero ? "opacity-45" : "opacity-25")}>
-          {lattice.map((dot) => (
-            <circle key={`${dot.x}:${dot.y}`} cx={dot.x} cy={dot.y} r={scale === SCALES.hero ? 2.6 : 1.6} />
+      <g transform={vertical ? "rotate(90) scale(1 -1)" : undefined}>
+        <g className="fill-current opacity-35">
+          {lattice.map(({ x, y }) => (
+            <circle key={`${x}:${y}`} cx={x} cy={y} r={scale.dot} />
           ))}
         </g>
         <g className="fill-current opacity-60">
-          {arches.map((arch) => (
-            <circle key={arch.dot.x} cx={arch.dot.x} cy={arch.dot.y} r={2.4} />
+          {loops.map(({ dot }) => (
+            <circle key={dot.x} cx={dot.x} cy={dot.y} r={2.4} />
           ))}
         </g>
         <path
-          d={pathFor(arches, 0, count - 1)}
-          fill="none"
-          className="stroke-current opacity-20"
+          d={line(loops)}
+          className="fill-none stroke-current opacity-25"
           strokeWidth={2}
           strokeDasharray="1.5 5"
           strokeLinecap="round"
-          vectorEffect="non-scaling-stroke"
         />
-        {reached > 0 ? (
+        {drawn.length > 0 ? (
           <path
-            d={pathFor(arches, 0, reached)}
-            fill="none"
+            d={line(drawn)}
             pathLength={1}
-            className={cn(
-              "stroke-current",
-              animate && "[animation:kolam-draw_1.8s_var(--ease-out-expo)_0.25s_both]",
-            )}
-            style={animate ? { strokeDasharray: 1, ["--kolam-length" as string]: 1 } : undefined}
-            strokeWidth={scale === SCALES.hero ? 5 : animate ? 4 : 3}
+            className={cn("fill-none stroke-current", animate && "kolam-draw")}
+            strokeWidth={animate ? 5 : 3.5}
             strokeLinecap="round"
-            strokeLinejoin="round"
-            vectorEffect={animate ? undefined : "non-scaling-stroke"}
           />
         ) : null}
-        {nodes.map((node, index) => {
-          const state = stageState(index, current, complete)
-          const delay = animate ? `${0.25 + (index / Math.max(1, count - 1)) * 1.6}s` : undefined
-          return (
-            <g
-              key={node.x}
-              style={animate ? { animation: `kolam-dot-in 0.5s var(--ease-out-expo) ${delay} both`, transformOrigin: "center", transformBox: "fill-box" } : undefined}
-            >
-              {state === "done" ? (
-                <circle cx={node.x} cy={0} r={7.5} className="fill-current" />
-              ) : null}
-              {state === "live" ? (
-                <>
-                  <circle cx={node.x} cy={0} r={12} className="fill-none stroke-warning" strokeWidth={2.5} vectorEffect="non-scaling-stroke" />
-                  <circle cx={node.x} cy={0} r={5.5} className="fill-warning" />
-                </>
-              ) : null}
-              {state === "pending" ? (
-                <circle cx={node.x} cy={0} r={6} className="fill-none stroke-current opacity-60" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
-              ) : null}
-            </g>
-          )
-        })}
+        {Array.from({ length: count }, (_, index) => (
+          <g
+            key={index}
+            className={cn(animate && "kolam-dot-in")}
+            style={{ "--stage": index } as CSSProperties}
+          >
+            <StageDot x={index * STEP} state={stageState(index, current)} />
+          </g>
+        ))}
       </g>
     </svg>
   )
 }
 
-export function KolamRoute({
-  stages,
-  current,
-  complete = false,
-  tone = "sheet",
-  orientation = "responsive",
-  animate = false,
-  size = "default",
-  label = "Rescue progress",
-  showLabels = true,
-  className,
-}: KolamRouteProps) {
-  const count = stages.length
-  const hero = size === "hero"
-  const scale = hero ? SCALES.hero : SCALES.default
-  const ratio = crossRatio(scale)
-  const horizontal = !hero && (orientation === "horizontal" || orientation === "responsive")
-  const vertical = hero || orientation === "vertical" || orientation === "responsive"
-  const row = size === "compact" ? "3.25rem" : "6rem"
-  const shared = { stages, current, complete, animate, tone }
-
-  return (
-    <figure
-      className={cn(
-        tone === "threshold" ? "text-threshold-foreground" : "text-foreground",
-        className,
-      )}
-    >
-      <figcaption className="sr-only">{label}</figcaption>
-
-      {horizontal ? (
-        <div
-          className={cn("mx-auto w-full", orientation === "responsive" && "hidden sm:block")}
-          style={{ maxWidth: `${count * (size === "compact" ? 7 : 11)}rem` }}
-        >
-          <div style={{ aspectRatio: `${count} / ${ratio}` }}>
-            <KolamSvg count={count} current={current} complete={complete} vertical={false} animate={animate} scale={scale} />
-          </div>
-          <ol className={cn("grid pt-2", !showLabels && "sr-only")} style={{ gridTemplateColumns: `repeat(${count}, minmax(0, 1fr))` }}>
-            {stages.map((stage, index) => (
-              <StageLabel key={stage.key} stage={stage} state={stageState(index, current, complete)} tone={tone} align="center" size={size} />
-            ))}
-          </ol>
-        </div>
-      ) : null}
-
-      {vertical && hero ? (
+function StageDot({ x, state }: { x: number; state: StageState }) {
+  switch (state) {
+    case "done":
+      return <circle cx={x} r={7.5} className="fill-current" />
+    case "live":
+      return (
         <>
-          <VerticalKolam {...shared} scale={SCALES.default} row="6rem" labelSize="default" className="sm:hidden" />
-          <VerticalKolam {...shared} scale={SCALES.hero} row="clamp(5rem, 11vh, 7rem)" labelSize="hero" className="hidden sm:grid" />
+          <circle cx={x} r={12} className="stroke-warning fill-none" strokeWidth={2.5} />
+          <circle cx={x} r={5.5} className="fill-warning" />
         </>
-      ) : vertical ? (
-        <VerticalKolam
-          {...shared}
-          scale={scale}
-          row={row}
-          labelSize={size}
-          className={cn(orientation === "responsive" && "sm:hidden")}
-        />
-      ) : null}
-    </figure>
-  )
-}
-
-function StageLabel({
-  stage,
-  state,
-  tone,
-  align,
-  size,
-}: {
-  stage: KolamStage
-  state: StageState
-  tone: "threshold" | "sheet"
-  align: "center" | "start"
-  size: "default" | "compact" | "hero"
-}) {
-  const quiet = tone === "threshold" ? "text-threshold-muted" : "text-muted-foreground"
-
-  return (
-    <li
-      className={cn(
-        "flex min-w-0 flex-col justify-center gap-0.5",
-        align === "center" ? "items-center text-center" : "items-start text-left",
-      )}
-    >
-      <span
-        className={cn(
-          "font-semibold leading-tight",
-          size === "compact" ? "text-sm" : size === "hero" ? "text-lg sm:text-xl" : "text-base",
-          state === "pending" && quiet,
-        )}
-      >
-        {stage.label}
-        <span className="sr-only">, {stateText[state]}</span>
-      </span>
-      {stage.detail && size !== "compact" ? (
-        <span className={cn("leading-snug", size === "hero" ? "text-sm sm:text-base" : "text-sm", quiet)}>{stage.detail}</span>
-      ) : null}
-    </li>
-  )
-}
-
-function VerticalKolam({
-  stages,
-  current,
-  complete,
-  animate,
-  tone,
-  scale,
-  row,
-  labelSize,
-  className,
-}: {
-  stages: readonly KolamStage[]
-  current: number
-  complete: boolean
-  animate: boolean
-  tone: "threshold" | "sheet"
-  scale: Scale
-  row: string
-  labelSize: "default" | "compact" | "hero"
-  className?: string
-}) {
-  const count = stages.length
-  return (
-    <div
-      className={cn("grid gap-x-4 sm:gap-x-6", className)}
-      style={{
-        ["--kolam-row" as string]: row,
-        gridTemplateColumns: `calc(var(--kolam-row) * ${crossRatio(scale).toFixed(4)}) minmax(0, 1fr)`,
-      }}
-    >
-      <div style={{ height: `calc(var(--kolam-row) * ${count})` }}>
-        <KolamSvg count={count} current={current} complete={complete} vertical animate={animate} scale={scale} />
-      </div>
-      <ol className="grid" style={{ gridTemplateRows: `repeat(${count}, var(--kolam-row))` }}>
-        {stages.map((stage, index) => (
-          <StageLabel key={stage.key} stage={stage} state={stageState(index, current, complete)} tone={tone} align="start" size={labelSize} />
-        ))}
-      </ol>
-    </div>
-  )
+      )
+    case "pending":
+      return <circle cx={x} r={6} className="fill-none stroke-current opacity-60" strokeWidth={1.5} />
+  }
 }

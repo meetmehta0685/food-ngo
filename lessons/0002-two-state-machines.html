@@ -25,17 +25,17 @@
         <div class="two-col">
           <div class="callout blue">
             <h3>Donation = overall request</h3>
-            <p><code>REPORTED → MATCHING → NOTIFIED → ACCEPTED → PICKUP_IN_PROGRESS → PICKED_UP → DELIVERED</code></p>
+            <p><code>REPORTED → NOTIFIED → ACCEPTED → PICKUP_IN_PROGRESS → PICKED_UP → DELIVERED</code></p>
             <p class="small">Question answered: “What is happening to the food donation?”</p>
           </div>
           <div class="callout mint">
             <h3>Assignment = one attempt</h3>
-            <p><code>OFFERED → ACCEPTED → EN_ROUTE_TO_PICKUP → ARRIVED_AT_PICKUP → PICKED_UP → EN_ROUTE_TO_NGO → ARRIVED_AT_NGO → DELIVERED</code></p>
+            <p><code>OFFERED → EN_ROUTE_TO_PICKUP → ARRIVED_AT_PICKUP → EN_ROUTE_TO_NGO → ARRIVED_AT_NGO → DELIVERED</code></p>
             <p class="small">Question answered: “What is happening to this volunteer route?”</p>
           </div>
         </div>
         <div class="callout" style="margin-top: 18px">
-          <p><strong>Why split them?</strong> An offer can expire, be rejected, or fail. The system can create a new assignment attempt for the same donation without resetting the donation or erasing the history of the first attempt.</p>
+          <p><strong>Why split them?</strong> An offer can expire or be rejected, and the NGO can release a volunteer who goes quiet. The system can create a new assignment attempt for the same donation without resetting the donation or erasing the history of the first attempt.</p>
         </div>
       </section>
 
@@ -43,56 +43,50 @@
         <header><h2>See the branches</h2><p>Terminal does not mean successful.</p></header>
         <pre class="mermaid">flowchart LR
   subgraph D["Donation lifecycle"]
-    D0["REPORTED"] --> D1["MATCHING"] --> D2["NOTIFIED"] --> D3["ACCEPTED"]
+    D0["REPORTED"] --> D2["NOTIFIED"] --> D3["ACCEPTED"]
     D3 --> D4["PICKUP_IN_PROGRESS"] --> D5["PICKED_UP"] --> D6["DELIVERED"]
-    D0 --> DC["CANCELLED"]
-    D1 --> DC
-    D2 --> DC
-    D3 --> DC
-    D4 --> DC
-    D5 --> DC
+    D2 -- "every NGO declined" --> D0
   end
   subgraph A["One rescue assignment"]
     A0["OFFERED"] --> A1["EN_ROUTE_TO_PICKUP"] --> A2["ARRIVED_AT_PICKUP"]
     A2 --> A3["EN_ROUTE_TO_NGO"] --> A4["ARRIVED_AT_NGO"] --> A5["DELIVERED"]
     A0 --> AR["REJECTED"]
     A0 --> AX["EXPIRED"]
-    A1 --> AF["FAILED"]
-    A2 --> AF
-    A3 --> AF
-    A4 --> AF
+    A1 --> AL["RELEASED"]
+    A2 --> AL
   end
-  D3 -. "NGO accepts" .-> A0
-  A2 -. "OTP verified" .-> D4
-  A4 -. "NGO confirms" .-> D6</pre>
+  D3 -. "offer sent" .-> A0
+  A1 -. "volunteer accepts" .-> D4
+  A3 -. "OTP verified" .-> D5
+  A5 -. "NGO confirms" .-> D6</pre>
         <p class="small" style="margin-top: 12px">If the diagram does not render offline, the source text remains readable and the same transitions are listed in the reference sheet.</p>
       </section>
 
       <section class="section">
         <header><h2>Trace the important triggers</h2><p>Read the left side, then the right.</p></header>
         <ol class="trace-list">
-          <li><div><b>NGO accepts a match</b><span><code>respondToMatchCandidate()</code> moves the donation from <code>NOTIFIED</code> to <code>ACCEPTED</code>. No volunteer assignment exists yet.</span></div></li>
-          <li><div><b>Volunteer accepts an offer</b><span><code>acceptVolunteerOffer()</code> records the acceptance event and immediately leaves the assignment in <code>EN_ROUTE_TO_PICKUP</code>. The trip has started, but the food has not been collected, so the donation remains <code>ACCEPTED</code>.</span></div></li>
-          <li><div><b>Volunteer reaches pickup</b><span><code>recordVolunteerLocation()</code> uses trusted GPS accuracy and dwell time to move the assignment to <code>ARRIVED_AT_PICKUP</code>. It does not prove handoff.</span></div></li>
-          <li><div><b>Donor OTP is verified</b><span><code>verifyPickupOtpForVolunteer()</code> records the handoff and moves the assignment toward the NGO. The donation advances through <code>PICKUP_IN_PROGRESS</code> and <code>PICKED_UP</code> in the same transaction.</span></div></li>
-          <li><div><b>NGO confirms receipt</b><span><code>confirmRescueDelivery()</code> requires <code>ARRIVED_AT_NGO</code>, then marks both the assignment and the donation delivered.</span></div></li>
+          <li><div><b>NGO accepts a match</b><span><code>respondToMatch()</code> moves the donation from <code>NOTIFIED</code> to <code>ACCEPTED</code>. The same transaction offers it to the nearest volunteer.</span></div></li>
+          <li><div><b>Volunteer accepts an offer</b><span><code>acceptOffer()</code> moves the assignment to <code>EN_ROUTE_TO_PICKUP</code> and the donation to <code>PICKUP_IN_PROGRESS</code>. The trip has started, but the food has not been collected.</span></div></li>
+          <li><div><b>Volunteer reaches pickup</b><span><code>recordLocation()</code> uses GPS accuracy and dwell time to move the assignment to <code>ARRIVED_AT_PICKUP</code>. It does not prove handoff.</span></div></li>
+          <li><div><b>Donor OTP is verified</b><span><code>verifyPickup()</code> records the handoff and moves the assignment toward the NGO. The donation moves to <code>PICKED_UP</code> in the same transaction.</span></div></li>
+          <li><div><b>NGO confirms receipt</b><span><code>confirmDelivery()</code> requires the food to have been picked up, then marks both the assignment and the donation delivered.</span></div></li>
         </ol>
       </section>
 
       <section class="section">
-        <header><h2>Two code rules protect the graph</h2><p>State transitions are executable policy.</p></header>
+        <header><h2>Locks and checks protect the graph</h2><p>State transitions are executable policy.</p></header>
         <div class="two-col">
           <div class="callout blue">
             <h3>Donation guard</h3>
-            <p><a href="../lib/donations/status.ts"><code>assertTransition()</code></a> checks the allowed next donation status and throws <code>INVALID_STATUS_TRANSITION</code> for a jump.</p>
+            <p><a href="../lib/donations/status.ts"><code>lockDonation()</code></a> locks the row for every NGO decision. Once a volunteer has accepted, the assignment lock protects the donation too. <a href="../lib/status.ts"><code>nextSelfPickupStatus()</code></a> allows an NGO collecting the food itself only the next step.</p>
           </div>
           <div class="callout mint">
             <h3>Assignment guard</h3>
-            <p><a href="../lib/rescue/status.ts"><code>assertRescueAssignmentTransition()</code></a> protects the delivery attempt and keeps terminal outcomes terminal.</p>
+            <p>Each volunteer step in <a href="../lib/rescue/service.ts"><code>lib/rescue/service.ts</code></a> locks the assignment, then checks its current status. Unique indexes allow one active assignment per donation and per volunteer.</p>
           </div>
         </div>
         <div class="callout" style="margin-top: 18px">
-          <p><strong>Placement phrasing:</strong> “The state machines turn domain policy into code. Instead of trusting the UI to send sensible next statuses, the service validates every transition at the server boundary.”</p>
+          <p><strong>Placement phrasing:</strong> “The state machines turn domain policy into code. Instead of trusting the UI to send sensible next statuses, the service locks the row and checks the current status before every transition.”</p>
         </div>
       </section>
 
@@ -139,7 +133,7 @@
           </div>
           <div class="callout">
             <p><a href="https://www.prisma.io/docs/orm/prisma-client/queries/transactions">Prisma transactions</a></p>
-            <p class="small">The service moves related records together so current state and audit evidence do not drift apart.</p>
+            <p class="small">The service moves related records together so current state and history do not drift apart.</p>
           </div>
         </div>
         <p class="small" style="margin-top: 16px">Ask me a follow-up question, point to a transition that feels confusing, or reply “quiz lesson 2” when you are ready to retrieve it from memory.</p>

@@ -1,54 +1,29 @@
 import { createHmac, randomInt, timingSafeEqual } from "node:crypto"
 
-const OTP_LENGTH = 6
+function hash(assignmentId: string, code: string) {
+  const secret = process.env.NEXTAUTH_SECRET
 
-function resolveSecret(secret?: string) {
-  const value =
-    secret ?? process.env.PICKUP_OTP_SECRET ?? process.env.NEXTAUTH_SECRET
-
-  if (!value || value.length < 16) {
-    throw new Error("OTP_SECRET_MISSING")
+  if (!secret) {
+    throw new Error("Set NEXTAUTH_SECRET.")
   }
 
-  return value
+  return createHmac("sha256", secret)
+    .update(`pickup-otp:${assignmentId}:${code}`)
+    .digest()
 }
 
-export function hashPickupOtp(
+export function generatePickupOtp(assignmentId: string) {
+  const code = randomInt(1_000_000).toString().padStart(6, "0")
+  return { code, hash: hash(assignmentId, code).toString("hex") }
+}
+
+export function verifyPickupOtp(
   assignmentId: string,
   code: string,
-  secret?: string,
+  expectedHash: string,
 ) {
-  return createHmac("sha256", resolveSecret(secret))
-    .update(`${assignmentId}:${code}`)
-    .digest("hex")
-}
-
-export function generatePickupOtp(assignmentId: string, secret?: string) {
-  const code = randomInt(0, 10 ** OTP_LENGTH)
-    .toString()
-    .padStart(OTP_LENGTH, "0")
-
-  return {
-    code,
-    hash: hashPickupOtp(assignmentId, code, secret),
-  }
-}
-
-export function verifyPickupOtpHash(input: {
-  assignmentId: string
-  code: string
-  expectedHash: string
-  secret?: string
-}) {
-  if (!/^\d{6}$/.test(input.code)) {
-    return false
-  }
-
-  const actual = Buffer.from(
-    hashPickupOtp(input.assignmentId, input.code, input.secret),
-    "hex",
+  return timingSafeEqual(
+    hash(assignmentId, code),
+    Buffer.from(expectedHash, "hex"),
   )
-  const expected = Buffer.from(input.expectedHash, "hex")
-
-  return actual.length === expected.length && timingSafeEqual(actual, expected)
 }

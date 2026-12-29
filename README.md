@@ -1,105 +1,64 @@
 # Food Rescue Network
 
-Next.js App Router platform for routing leftover food from donors to nearby NGOs with realtime tracking and milestone confirmations.
+Routes surplus food from donors to nearby NGOs, carried by volunteers.
 
-## Implemented flows
+1. A **donor** reports food, a pickup point and a deadline.
+2. The three nearest **NGOs** in range are asked. The first to accept gets it, and each one that declines is replaced by the next nearest.
+3. The nearest free **volunteer** gets a 45-second offer. If they decline or let it expire, the next nearest is asked. If nobody is left, the NGO can search again or collect the food itself.
+4. The volunteer's phone reports its position. Two accurate fixes at least 20 seconds apart within 125 m of the destination count as arrival.
+5. At the pickup, the donor reads out a six-digit code that the volunteer enters. When the food reaches the NGO, the NGO confirms receipt.
 
-- Role-based auth (`DONOR`, `NGO`, `VOLUNTEER`) with `next-auth` credentials provider
-- Donor donation reporting with map pin selection
-- Top-3 nearest NGO matching using distance-based ranking
-- NGO inbox accept/decline workflow (first acceptance wins)
-- End-to-end delivery lifecycle tracking
-- Shared donor/NGO tracking page with map + immutable timeline
-- Volunteer dispatch with expiring offers and automatic reassignment
-- Donor pickup OTP, volunteer GPS ingestion, and geofence arrival automation
-- In-app notifications with per-user deletion
-- Ably realtime updates with database-backed retry delivery
+If a volunteer goes quiet before collecting the food, the NGO can release them and choose again.
 
-## Tech stack
+## Stack
 
-- Next.js 16 (App Router)
-- React 19
-- Prisma + Vercel Postgres (Neon)
-- Auth.js (`next-auth`)
-- shadcn/ui components (installed via `npx`)
-- MapLibre GL + OpenStreetMap
-- Ably Pub/Sub
-- Toast-based confirmation UX (no external email provider)
+Next.js (App Router), React, Prisma with PostgreSQL, NextAuth credentials, Ably, MapLibre with OpenStreetMap tiles, Tailwind CSS and Base UI.
 
-## Environment
+## Run it
 
-Copy `.env.example` to `.env` and set values:
+You need Node 22+ and a PostgreSQL database.
 
 ```bash
-cp .env.example .env
-```
-
-Required:
-
-- `POSTGRES_PRISMA_URL`
-- `POSTGRES_URL_NON_POOLING`
-- `NEXTAUTH_URL`
-- `NEXTAUTH_SECRET`
-- `PICKUP_OTP_SECRET`
-- `ABLY_API_KEY` (server-only; never use a `NEXT_PUBLIC_` prefix)
-
-Optional fallback:
-
-- `DATABASE_URL` (for local/non-Vercel databases)
-
-## Development
-
-Install dependencies and run:
-
-```bash
+cp .env.example .env   # then fill it in
 npm install
-npm run db:generate
+npm run db:deploy      # apply migrations
 npm run dev
 ```
 
-There is no separate worker. After each authenticated API request, the server
-expires stale volunteer offers, reassigns them, and publishes pending Ably events
-(`lib/background-sync.ts`).
+Sign up once per role in separate browser profiles. To simulate a volunteer travelling, set the location in Chrome DevTools under **More tools → Sensors**.
 
-## Database migrations
+## Where things are
 
-```bash
-npm run db:migrate
-```
+| Path | Contents |
+| --- | --- |
+| `app/` | Pages, and thin JSON routes under `app/api` |
+| `lib/api.ts` | Authentication, validation and error handling shared by every route |
+| `lib/donations/service.ts` | Reporting food, asking NGOs, self-pickup |
+| `lib/rescue/service.ts` | Volunteer offers, arrival, pickup code, delivery |
+| `lib/matching.ts` | Ranking NGOs and volunteers by distance |
+| `lib/realtime/` | Ably channels |
+| `prisma/schema.prisma` | Data model |
 
-For production:
+The database is the source of truth. Ably messages only tell open pages to refetch, and pages also poll every 30 seconds, so the app works without Ably, just less promptly. There is no worker: page loads and API calls expire overdue offers and pass them on.
 
-```bash
-npm run db:deploy
-```
-
-## Deploy on Vercel
-
-1. Import this repository in Vercel.
-2. Add environment variables from `.env.example` in the Vercel project settings:
-   - `POSTGRES_PRISMA_URL`
-   - `POSTGRES_URL_NON_POOLING`
-   - `DATABASE_URL` (optional fallback)
-   - `NEXTAUTH_URL` (set this to your production domain)
-   - `NEXTAUTH_SECRET`
-   - `PICKUP_OTP_SECRET`
-   - `ABLY_API_KEY`
-3. Keep the Vercel build command as default (`npm run build`).
-4. Run migrations before first production traffic:
-
-```bash
-npm run db:deploy
-```
-
-If you want a single command that includes migrations + build in non-Vercel environments, run:
-
-```bash
-npm run build:prod
-```
-
-## Build checks
+## Checks
 
 ```bash
 npm run lint
+npm run typecheck
+npm test
 npm run build
 ```
+
+The rescue-flow tests need a throwaway database, which they **truncate**, and are skipped without one:
+
+```bash
+docker run --rm -d --name food-ngo-test -p 55432:5432 -e POSTGRES_PASSWORD=pg postgres:17
+export TEST_DATABASE_URL=postgres://postgres:pg@127.0.0.1:55432/postgres
+POSTGRES_URL_NON_POOLING=$TEST_DATABASE_URL npm run db:deploy
+npm test
+```
+
+## Deploy
+
+On Vercel, set the variables from `.env.example` and run `npm run db:deploy` against the production database before each release that adds a migration.

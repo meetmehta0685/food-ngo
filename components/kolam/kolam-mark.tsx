@@ -6,7 +6,6 @@ export function KolamMark({ className }: { className?: string }) {
       viewBox="0 0 40 40"
       className={cn("size-8 shrink-0", className)}
       aria-hidden="true"
-      focusable="false"
     >
       <g className="fill-current">
         <circle cx="8" cy="20" r="3.2" />

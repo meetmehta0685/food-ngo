@@ -1,22 +1,34 @@
-import type { DonationStatus } from "@prisma/client"
+import type { DonationStatus, RescueAssignment } from "@prisma/client"
 
-const transitions: Record<DonationStatus, DonationStatus[]> = {
-  REPORTED: ["MATCHING", "CANCELLED"],
-  MATCHING: ["NOTIFIED", "CANCELLED"],
-  NOTIFIED: ["ACCEPTED", "MATCHING", "CANCELLED"],
-  ACCEPTED: ["PICKUP_IN_PROGRESS", "CANCELLED"],
-  PICKUP_IN_PROGRESS: ["PICKED_UP", "CANCELLED"],
-  PICKED_UP: ["DELIVERED", "CANCELLED"],
-  DELIVERED: [],
-  CANCELLED: [],
+import type { Tx } from "@/lib/db"
+import type { Point } from "@/lib/geo"
+import { activeRescueStatuses } from "@/lib/status"
+
+/** Locks the donation row so concurrent decisions about it run one at a time. */
+export async function lockDonation(tx: Tx, id: string) {
+  await tx.$queryRaw`SELECT 1 FROM "Donation" WHERE "id" = ${id} FOR UPDATE`
+
+  return tx.donation.findUnique({
+    where: { id },
+    include: { matches: true, rescueAssignments: true },
+  })
 }
 
-export function canTransition(from: DonationStatus, to: DonationStatus) {
-  return transitions[from].includes(to)
+/** Whether a volunteer has been offered or is carrying this donation. */
+export function hasActiveRescue(donation: { rescueAssignments: RescueAssignment[] }) {
+  return donation.rescueAssignments.some(({ status }) =>
+    activeRescueStatuses.includes(status),
+  )
 }
 
-export function assertTransition(from: DonationStatus, to: DonationStatus) {
-  if (!canTransition(from, to)) {
-    throw new Error(`INVALID_STATUS_TRANSITION:${from}->${to}`)
-  }
+/** Moves a donation to a status and records who did it. */
+export async function setDonationStatus(
+  tx: Tx,
+  donationId: string,
+  event: { status: DonationStatus; actorUserId: string; note?: string } & Partial<Point>,
+) {
+  await tx.donation.update({
+    where: { id: donationId },
+    data: { status: event.status, statusEvents: { create: event } },
+  })
 }

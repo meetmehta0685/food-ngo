@@ -1,61 +1,29 @@
-import { haversineKm } from "../maps/distance"
+import { haversineKm, type Point } from "@/lib/geo"
 
-export const GEOFENCE_RADIUS_METERS = 125
-export const GEOFENCE_MAX_ACCURACY_METERS = 50
-export const GEOFENCE_DWELL_MS = 20_000
+export const MAX_ACCURACY_METERS = 50
+export const DWELL_MS = 20_000
+const RADIUS_METERS = 125
 
-export type GeofenceEvaluation = {
-  distanceMeters: number
-  trusted: boolean
-  inside: boolean
-  arrived: boolean
-  enteredAt: Date | null
-}
-
+/**
+ * Arrival needs two accurate fixes inside the radius at least DWELL_MS apart.
+ * An inaccurate fix neither starts nor resets the timer.
+ */
 export function evaluateGeofence(input: {
-  lat: number
-  lng: number
-  accuracy: number
-  targetLat: number
-  targetLng: number
+  position: Point & { accuracy: number }
+  target: Point
   enteredAt: Date | null
   now: Date
-}): GeofenceEvaluation {
-  const distanceMeters =
-    haversineKm(input.lat, input.lng, input.targetLat, input.targetLng) * 1000
-  const trusted = input.accuracy <= GEOFENCE_MAX_ACCURACY_METERS
+}): { arrived: boolean; enteredAt: Date | null } {
+  const { position, target, now } = input
 
-  if (!trusted) {
-    return {
-      distanceMeters,
-      trusted,
-      inside: false,
-      arrived: false,
-      enteredAt: input.enteredAt,
-    }
+  if (position.accuracy > MAX_ACCURACY_METERS) {
+    return { arrived: false, enteredAt: input.enteredAt }
   }
 
-  const inside = distanceMeters <= GEOFENCE_RADIUS_METERS
-
-  if (!inside) {
-    return {
-      distanceMeters,
-      trusted,
-      inside,
-      arrived: false,
-      enteredAt: null,
-    }
+  if (haversineKm(position, target) * 1000 > RADIUS_METERS) {
+    return { arrived: false, enteredAt: null }
   }
 
-  const enteredAt = input.enteredAt ?? input.now
-  const arrived =
-    input.now.getTime() - enteredAt.getTime() >= GEOFENCE_DWELL_MS
-
-  return {
-    distanceMeters,
-    trusted,
-    inside,
-    arrived,
-    enteredAt,
-  }
+  const enteredAt = input.enteredAt ?? now
+  return { arrived: now.getTime() - enteredAt.getTime() >= DWELL_MS, enteredAt }
 }

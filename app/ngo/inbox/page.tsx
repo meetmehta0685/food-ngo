@@ -1,97 +1,75 @@
-import Link from "next/link"
-import { getServerSession } from "next-auth"
-import { redirect } from "next/navigation"
-import { ArrowRight, Package } from "@phosphor-icons/react/dist/ssr"
+import { ArrowRightIcon } from "@phosphor-icons/react/dist/ssr"
 
-import { NgoInboxWorkspace } from "@/components/ngo/inbox-workspace"
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { ButtonLink } from "@/components/button-link"
+import { EmptyState } from "@/components/empty-state"
 import { PageHeader } from "@/components/layout/page-header"
-import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { MatchActions } from "@/components/ngo/match-actions"
+import { Badge } from "@/components/ui/badge"
+import { requireUser } from "@/lib/auth/session"
 import { db } from "@/lib/db"
-import { authOptions } from "@/lib/auth/options"
-import { getRoleHomePath } from "@/lib/auth/roles"
+import { formatDateTime } from "@/lib/format-date"
+
+const URGENT_MS = 60 * 60_000
+
+export const metadata = { title: "Rescue inbox" }
 
 export default async function NgoInboxPage() {
-  const session = await getServerSession(authOptions)
-  if (!session?.user?.id) redirect("/sign-in")
-  if (session.user.role !== "NGO") redirect(getRoleHomePath(session.user.role) ?? "/home")
-
-  const listCandidates = () =>
-    db.ngoMatchCandidate.findMany({
-      where: { ngoUserId: session.user.id, state: "PENDING" },
-      include: { donation: { include: { donor: { select: { name: true } } } } },
-      orderBy: [{ rank: "asc" }, { createdAt: "desc" }],
-    })
-
-  let candidates: Awaited<ReturnType<typeof listCandidates>> = []
-  let loadError: string | null = null
-
-  try {
-    candidates = await Promise.race([
-      listCandidates(),
-      new Promise<never>((_, reject) => setTimeout(() => reject(new Error("INBOX_QUERY_TIMEOUT")), 10_000)),
-    ])
-  } catch (error) {
-    console.error("ngo inbox load error", error)
-    loadError = "Live inbox data could not be loaded right now. Please refresh in a few seconds."
-  }
-
-  const serializedCandidates = candidates.map((candidate) => ({
-    id: candidate.id,
-    distanceKm: candidate.distanceKm,
-    rank: candidate.rank,
-    donation: {
-      id: candidate.donation.id,
-      foodType: candidate.donation.foodType,
-      quantity: candidate.donation.quantity,
-      servesCount: candidate.donation.servesCount,
-      address: candidate.donation.address,
-      pickupBy: candidate.donation.pickupBy.toISOString(),
-      donor: { name: candidate.donation.donor.name },
+  const user = await requireUser("NGO")
+  const now = new Date()
+  const urgentBefore = new Date(now.getTime() + URGENT_MS)
+  const matches = await db.ngoMatchCandidate.findMany({
+    where: {
+      ngoUserId: user.id,
+      state: "PENDING",
+      donation: { pickupBy: { gt: now } },
     },
-  }))
+    include: { donation: { include: { donor: { select: { name: true } } } } },
+    orderBy: { donation: { pickupBy: "asc" } },
+  })
 
   return (
     <div className="flex flex-col gap-10">
       <PageHeader
         title="Rescue inbox"
-        description="Accept the closest safe match, then move it through the logistics console."
+        description="Food reported near you, most urgent first. The first NGO to accept gets it."
         actions={
-          <Button render={<Link href="/ngo/deliveries" />} nativeButton={false} variant="outline">
-            Open logistics
-            <ArrowRight data-icon="inline-end" />
-          </Button>
+          <ButtonLink href="/ngo/deliveries" variant="outline">
+            Active deliveries
+            <ArrowRightIcon />
+          </ButtonLink>
         }
       />
-
-      <div className="grid gap-8 lg:grid-cols-[minmax(0,1.25fr)_minmax(18rem,0.75fr)]">
-        <section className="flex min-w-0 flex-col gap-5" aria-labelledby="alerts-title">
-          <div className="flex flex-col gap-1 border-b pb-4">
-            <h2 id="alerts-title" className="text-2xl">Live donation alerts</h2>
-            <p className="text-muted-foreground text-sm">Sorted by proximity and pickup urgency.</p>
-          </div>
-          {loadError ? (
-            <Alert variant="destructive"><Package /><AlertTitle>Inbox unavailable</AlertTitle><AlertDescription>{loadError}</AlertDescription></Alert>
-          ) : <NgoInboxWorkspace candidates={serializedCandidates} />}
-        </section>
-
-        <Card className="bg-muted/50 h-fit lg:sticky lg:top-24">
-          <CardHeader className="gap-2">
-            <CardTitle>Next step</CardTitle>
-            <CardDescription>Accept a rescue alert to open its live delivery context.</CardDescription>
-          </CardHeader>
-          <CardContent className="pt-0">
-            <p className="text-muted-foreground text-sm leading-6">
-              Once a request is accepted, its address, route, and status milestones appear in the logistics console.
-            </p>
-            <Button render={<Link href="/ngo/deliveries" />} nativeButton={false} variant="outline" className="mt-4">
-              Open logistics
-              <ArrowRight data-icon="inline-end" />
-            </Button>
-          </CardContent>
-        </Card>
-      </div>
+      {matches.length === 0 ? (
+        <EmptyState
+          title="No pending requests"
+          description="Requests appear here when you are among the nearest NGOs."
+        />
+      ) : (
+        <ul className="border-t">
+          {matches.map(({ id, distanceKm, donation }) => (
+            <li
+              key={id}
+              className="grid gap-4 border-b py-5 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-8"
+            >
+              <div className="flex min-w-0 flex-col gap-2">
+                <div className="flex flex-wrap items-center gap-3">
+                  <Badge variant={donation.pickupBy < urgentBefore ? "destructive" : "outline"}>
+                    Pickup by {formatDateTime(donation.pickupBy)}
+                  </Badge>
+                  <span className="text-muted-foreground tabular text-sm">{distanceKm.toFixed(1)} km away</span>
+                </div>
+                <h2 className="text-2xl">{donation.foodType}</h2>
+                <p className="text-muted-foreground text-sm">
+                  {donation.quantity} · {donation.servesCount} portions · from {donation.donor.name}
+                </p>
+                <p className="text-muted-foreground text-sm">{donation.address}</p>
+                {donation.notes ? <p className="text-sm">{donation.notes}</p> : null}
+              </div>
+              <MatchActions matchId={id} />
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   )
 }
