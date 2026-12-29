@@ -35,7 +35,7 @@
           </div>
         </div>
         <div class="callout" style="margin-top: 18px">
-          <p><strong>Why split them?</strong> An offer can expire or be rejected, and the NGO can release a volunteer who goes quiet. The system can create a new assignment attempt for the same donation without resetting the donation or erasing the history of the first attempt.</p>
+          <p><strong>Why split them?</strong> A rejected or expired offer leaves the donation <code>ACCEPTED</code>, and releasing a volunteer who goes quiet returns it to <code>ACCEPTED</code>. Either way a new attempt can start, and the history of the first one is kept.</p>
         </div>
       </section>
 
@@ -46,12 +46,14 @@
     D0["REPORTED"] --> D2["NOTIFIED"] --> D3["ACCEPTED"]
     D3 --> D4["PICKUP_IN_PROGRESS"] --> D5["PICKED_UP"] --> D6["DELIVERED"]
     D2 -- "every NGO declined" --> D0
+    D4 -- "volunteer released" --> D3
   end
   subgraph A["One rescue assignment"]
     A0["OFFERED"] --> A1["EN_ROUTE_TO_PICKUP"] --> A2["ARRIVED_AT_PICKUP"]
     A2 --> A3["EN_ROUTE_TO_NGO"] --> A4["ARRIVED_AT_NGO"] --> A5["DELIVERED"]
     A0 --> AR["REJECTED"]
     A0 --> AX["EXPIRED"]
+    A3 -- "GPS missed arrival" --> A5
     A1 --> AL["RELEASED"]
     A2 --> AL
   end
@@ -78,7 +80,7 @@
         <div class="two-col">
           <div class="callout blue">
             <h3>Donation guard</h3>
-            <p><a href="../lib/donations/status.ts"><code>lockDonation()</code></a> locks the row for every NGO decision. Once a volunteer has accepted, the assignment lock protects the donation too. <a href="../lib/status.ts"><code>nextSelfPickupStatus()</code></a> allows an NGO collecting the food itself only the next step.</p>
+            <p><a href="../lib/donations/status.ts"><code>lockDonation()</code></a> locks the row for NGO answers, self-pickup and choosing a volunteer. Once a volunteer has accepted, the assignment lock protects the donation too. <a href="../lib/status.ts"><code>nextSelfPickupStatus()</code></a> allows an NGO collecting the food itself only the next step.</p>
           </div>
           <div class="callout mint">
             <h3>Assignment guard</h3>

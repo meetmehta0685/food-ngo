@@ -11,11 +11,9 @@ document.querySelectorAll("[data-quiz]").forEach((quiz) => {
       const isCorrect = option.dataset.option === correct;
       option.dataset.state = isCorrect ? "correct" : "wrong";
 
-      if (feedback) {
-        feedback.textContent = isCorrect
-          ? option.dataset.feedback || "Correct. Now explain why in your own words."
-          : "Not yet. Re-open the trace and find the layer that owns this decision.";
-      }
+      feedback.textContent = isCorrect
+        ? option.dataset.feedback
+        : "Not yet. Reread the section above and try again.";
     });
   });
 });

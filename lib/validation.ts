@@ -1,3 +1,4 @@
+import { VehicleType } from "@prisma/client"
 import { z } from "zod"
 
 const text = (label: string, min: number, max: number) =>
@@ -52,7 +53,7 @@ export const registerSchema = z.discriminatedUnion("role", [
     role: z.literal("VOLUNTEER"),
     profile: z.object({
       phone: text("Phone", 8, 20),
-      vehicleType: z.enum(["BICYCLE", "MOTORCYCLE", "CAR", "VAN", "OTHER"]),
+      vehicleType: z.enum(VehicleType),
       capacityKg: number("Capacity", 1, 1000),
       serviceRadiusKm: number("Operating radius", 1, 100),
     }),

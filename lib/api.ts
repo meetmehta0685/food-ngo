@@ -1,5 +1,5 @@
 import type { Role } from "@prisma/client"
-import { after, NextResponse } from "next/server"
+import { NextResponse } from "next/server"
 import type { z } from "zod"
 
 import { ApiError } from "@/lib/api-error"
@@ -55,8 +55,8 @@ export function userRoute(
       throw new ApiError(403, "Your account cannot do this.")
     }
 
-    // Serverless hosts have no worker, so traffic drives offer expiry.
-    after(reassignExpiredOffers)
+    // There is no worker, so traffic drives offer expiry.
+    await reassignExpiredOffers()
 
     return handler({ request, id, user })
   })

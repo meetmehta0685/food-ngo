@@ -6,20 +6,25 @@ import { useState, useTransition } from "react"
  * pending until the new page is on screen, so it cannot be sent twice.
  */
 export function useAction() {
-  const [pending, startTransition] = useTransition()
+  const [running, setRunning] = useState(false)
+  const [navigating, startTransition] = useTransition()
   const [error, setError] = useState<string | null>(null)
 
-  const run = (action: () => Promise<(() => void) | void>) => {
+  const run = async (action: () => Promise<(() => void) | void>) => {
+    setRunning(true)
     setError(null)
-    startTransition(async () => {
-      try {
-        const navigate = await action()
-        if (navigate) startTransition(navigate)
-      } catch (caught) {
-        setError(caught instanceof Error ? caught.message : "Something went wrong. Try again.")
-      }
-    })
+
+    try {
+      // Only the navigation is a transition: React holds back every other
+      // navigation and refresh for as long as an async transition runs.
+      const navigate = await action()
+      if (navigate) startTransition(navigate)
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Something went wrong. Try again.")
+    }
+
+    setRunning(false)
   }
 
-  return { pending, error, run }
+  return { pending: running || navigating, error, run }
 }

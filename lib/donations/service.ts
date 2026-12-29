@@ -19,7 +19,10 @@ async function askNearestNgos(
   actorUserId: string,
   count: number,
 ) {
-  const ngos = (await findNgosInRange(tx, donation)).slice(0, count)
+  const ngos =
+    donation.pickupBy > new Date()
+      ? (await findNgosInRange(tx, donation)).slice(0, count)
+      : []
   const ngoIds = ngos.map(({ userId }) => userId)
 
   if (ngos.length === 0) {

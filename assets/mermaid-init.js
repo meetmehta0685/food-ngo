@@ -1,10 +1,4 @@
 (async () => {
-  const diagrams = [...document.querySelectorAll(".mermaid")];
-
-  if (diagrams.length === 0) {
-    return;
-  }
-
   try {
     const { default: mermaid } = await import(
       "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs"
@@ -25,7 +19,7 @@
       },
     });
 
-    await mermaid.run({ nodes: diagrams });
+    await mermaid.run();
   } catch {
     // The Mermaid source remains readable as a fallback when offline.
   }

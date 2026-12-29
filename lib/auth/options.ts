@@ -32,7 +32,7 @@ export const authOptions: NextAuthOptions = {
   ],
   callbacks: {
     jwt({ token, user }) {
-      return user ? { ...token, name: user.name, role: user.role } : token
+      return user ? { ...token, role: user.role } : token
     },
     session({ session, token }) {
       return {

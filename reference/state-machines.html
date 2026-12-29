@@ -21,7 +21,7 @@
       </div>
 
       <section class="section">
-        <header><h2>Donation state</h2><p><code>lib/donations/service.ts</code></p></header>
+        <header><h2>Donation state</h2><p><code>lib/donations/status.ts</code></p></header>
         <div class="callout blue">
           <p><code>REPORTED → NOTIFIED → ACCEPTED → PICKUP_IN_PROGRESS → PICKED_UP → DELIVERED</code></p>
           <p class="small">If every NGO in range declines, it returns to <code>REPORTED</code>. <code>DELIVERED</code> is terminal.</p>
@@ -55,8 +55,8 @@
       <section class="section">
         <header><h2>Code landmarks</h2><p>Use these as a navigation checklist.</p></header>
         <div class="two-col">
-          <div class="callout"><p><code>lockDonation()</code></p><p class="small">Makes NGO decisions about one donation run one at a time.</p></div>
-          <div class="callout"><p><code>lockAssignment()</code></p><p class="small">Does the same for one volunteer attempt.</p></div>
+          <div class="callout"><p><code>lockDonation()</code></p><p class="small">Makes NGO answers, self-pickup and choosing a volunteer run one at a time.</p></div>
+          <div class="callout"><p><code>lockAssignment()</code></p><p class="small">Does the same for every step of one volunteer attempt, including release and receipt.</p></div>
           <div class="callout"><p><code>activeRescueStatuses</code></p><p class="small">Defines which attempts block another dispatch.</p></div>
           <div class="callout"><p><code>setDonationStatus()</code></p><p class="small">Changes a donation’s status and records who did it.</p></div>
         </div>
@@ -65,7 +65,7 @@
       <nav class="footer-links" aria-label="Teaching links">
         <a href="../lessons/0002-two-state-machines.html">Open lesson 2</a>
         <a href="../lessons/0001-trace-a-rescue.html">Review lesson 1</a>
-        <a href="../lib/donations/service.ts">Open donation transitions</a>
+        <a href="../lib/donations/status.ts">Open donation transitions</a>
         <a href="../lib/rescue/service.ts">Open assignment transitions</a>
       </nav>
     </main>

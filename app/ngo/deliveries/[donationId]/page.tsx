@@ -57,6 +57,7 @@ export default async function DeliveryPage({
         <Card>
           <CardHeader title="Route" description={`Pickup from ${donation.address}`} />
           <MapView
+            key={rescue?.id}
             pickup={{ lat: donation.lat, lng: donation.lng, label: "Pickup" }}
             ngo={{ lat: ngo.lat, lng: ngo.lng, label: ngo.orgName }}
             courier={

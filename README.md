@@ -8,7 +8,7 @@ Routes surplus food from donors to nearby NGOs, carried by volunteers.
 4. The volunteer's phone reports its position. Two accurate fixes at least 20 seconds apart within 125 m of the destination count as arrival.
 5. At the pickup, the donor reads out a six-digit code that the volunteer enters. When the food reaches the NGO, the NGO confirms receipt.
 
-If a volunteer goes quiet before collecting the food, the NGO can release them and choose again.
+If a volunteer goes quiet before collecting the food, the NGO can release them and search again.
 
 ## Stack
 

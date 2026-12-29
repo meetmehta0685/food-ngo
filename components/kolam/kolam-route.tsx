@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils"
 type KolamStage = { label: string; detail?: string }
 type StageState = "done" | "live" | "pending"
 
-/** How far the drawing swings around its line, in the units of STEP. */
+/** `gap` is how far a loop swings from the line; `rings` are multiples of it. */
 type Scale = { gap: number; rings: number[]; dot: number }
 
 const STEP = 100

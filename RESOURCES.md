@@ -14,7 +14,7 @@
   The main workflow for volunteer offers, expiry/reassignment, geofence arrival, OTP pickup, location updates, and delivery confirmation.
 - [Next.js App Router guide](https://nextjs.org/docs/app/getting-started)  
   Official explanation of the App Router, server/client components, route handlers, layouts, and data fetching. Use for framework vocabulary.
-- [Next.js Route Handlers](https://nextjs.org/docs/app/guides/backend-for-frontend)  
+- [Next.js as a backend](https://nextjs.org/docs/app/guides/backend-for-frontend)  
   Official guidance for request handlers under `app/**/route.ts`, the boundary used by this project's JSON APIs.
 - [Prisma transactions](https://www.prisma.io/docs/orm/prisma-client/queries/transactions)  
   Official explanation of atomic and interactive transactions. Use when explaining why a status change, its history row, and its notifications are written together.
